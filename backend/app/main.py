@@ -1,0 +1,17 @@
+"""QuickConnect FastAPI application entry point."""
+
+from fastapi import FastAPI, HTTPException
+
+from app.config import APP_NAME
+from app.database import database_is_available
+
+app = FastAPI(title=APP_NAME, version="0.1.0")
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    """Report API and database readiness."""
+    if not database_is_available():
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
+    return {"status": "ok", "database": "ok"}
