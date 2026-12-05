@@ -2,10 +2,13 @@
 
 from fastapi import FastAPI, HTTPException
 
+from app.auth import router as auth_router
+
 from app.config import APP_NAME
 from app.database import database_is_available
 
 app = FastAPI(title=APP_NAME, version="0.1.0")
+app.include_router(auth_router)
 
 
 @app.get("/health")

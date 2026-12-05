@@ -1,6 +1,6 @@
 # QuickConnect backend
 
-Minimal FastAPI and PostgreSQL foundation.
+Minimal FastAPI and PostgreSQL foundation with organization/account and volunteer/skill schemas.
 
 ## Local setup
 
@@ -21,3 +21,15 @@ uvicorn app.main:app --reload --env-file .env
 The readiness endpoint is `http://localhost:8000/health`. It returns HTTP 200 when both the API and database are available, or HTTP 503 when PostgreSQL cannot be reached.
 
 Keep `.env` local. Do not commit credentials from it.
+
+The current schema includes organizations and user accounts, volunteer profiles, the shared skill catalogue, volunteer-skill links, per-need-type completed-task counts, and revocable login sessions. Run `alembic upgrade head` to apply pending migrations.
+
+## Authentication
+
+Create the first platform administrator after applying migrations:
+
+```sh
+python -m app.cli create-admin
+```
+
+The command prompts for the email and password. Login at `POST /auth/login`, use the returned bearer token with `GET /auth/me`, and revoke it with `POST /auth/logout`. Sessions expire after 12 hours. Only a password hash and session-token hash are stored.
