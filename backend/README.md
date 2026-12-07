@@ -34,6 +34,8 @@ python -m app.cli create-admin
 
 The command prompts for the email and password. Login at `POST /auth/login`, use the returned bearer token with `GET /auth/me`, and revoke it with `POST /auth/logout`. Sessions expire after 12 hours. Only a password hash and session-token hash are stored.
 
+To reset an existing platform admin password, run `python -m app.cli reset-admin`. The command prompts for the admin email and new password, then revokes that account's existing sessions.
+
 Platform admins can create and list organizations at `/admin/organizations`, and create an organization's coordinator at `/admin/organizations/{organization_id}/coordinators`. These endpoints require the admin bearer token. The admin provides the coordinator's initial password (minimum 12 characters).
 
 Coordinators can manage the shared skills catalogue at `/coordinator/skills` and register, view, and update volunteers at `/coordinator/volunteers`. Volunteer operations are limited to the coordinator's organization. The coordinator sets the volunteer's initial password; profile changes are made by coordinators.
