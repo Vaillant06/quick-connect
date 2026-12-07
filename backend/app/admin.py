@@ -5,25 +5,29 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.auth import current_session, get_db, password_hash
-from app.models import Organization, UserAccount, UserSession
+from app.models import Organization, OrganizationPhoneNumber, UserAccount, UserSession
 
 router = APIRouter(prefix="/admin", tags=["platform administration"])
 
 
 class OrganizationInput(BaseModel):
     name: str = Field(min_length=2, max_length=160)
+    phone_numbers: list[str] = Field(min_length=2)
 
 
 class OrganizationView(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: UUID
     name: str
     is_active: bool
+    phone_numbers: list[str]
+
+
+class OrganizationPhoneNumbersInput(BaseModel):
+    phone_numbers: list[str] = Field(min_length=2)
 
 
 class CoordinatorInput(BaseModel):
@@ -50,6 +54,29 @@ def platform_admin(
     return account
 
 
+def clean_phone_numbers(phone_numbers: list[str]) -> list[str]:
+    cleaned = [number.strip() for number in phone_numbers]
+    if any(len(number) < 7 or len(number) > 32 for number in cleaned):
+        raise HTTPException(status_code=422, detail="Phone numbers must be 7 to 32 characters")
+    if len(set(cleaned)) != len(cleaned):
+        raise HTTPException(status_code=422, detail="Organization phone numbers must be unique")
+    return cleaned
+
+
+def organization_view(db: Session, organization: Organization) -> OrganizationView:
+    numbers = db.scalars(
+        select(OrganizationPhoneNumber.phone_number)
+        .where(OrganizationPhoneNumber.organization_id == organization.id)
+        .order_by(OrganizationPhoneNumber.phone_number)
+    )
+    return OrganizationView(
+        id=organization.id,
+        name=organization.name,
+        is_active=organization.is_active,
+        phone_numbers=list(numbers),
+    )
+
+
 @router.post(
     "/organizations",
     response_model=OrganizationView,
@@ -59,25 +86,60 @@ def create_organization(
     payload: OrganizationInput,
     _: Annotated[UserAccount, Depends(platform_admin)],
     db: Annotated[Session, Depends(get_db)],
-) -> Organization:
+) -> OrganizationView:
     name = payload.name.strip()
     if len(name) < 2:
         raise HTTPException(status_code=422, detail="Organization name must contain at least 2 characters")
     if db.scalar(select(Organization.id).where(Organization.name.ilike(name))):
         raise HTTPException(status_code=409, detail="Organization name already exists")
+    phone_numbers = clean_phone_numbers(payload.phone_numbers)
     organization = Organization(name=name)
     db.add(organization)
+    db.flush()
+    db.add_all(
+        [
+            OrganizationPhoneNumber(organization_id=organization.id, phone_number=number)
+            for number in phone_numbers
+        ]
+    )
     db.commit()
     db.refresh(organization)
-    return organization
+    return organization_view(db, organization)
 
 
 @router.get("/organizations", response_model=list[OrganizationView])
 def list_organizations(
     _: Annotated[UserAccount, Depends(platform_admin)],
     db: Annotated[Session, Depends(get_db)],
-) -> list[Organization]:
-    return list(db.scalars(select(Organization).order_by(Organization.name)))
+) -> list[OrganizationView]:
+    organizations = db.scalars(select(Organization).order_by(Organization.name))
+    return [organization_view(db, organization) for organization in organizations]
+
+
+@router.put("/organizations/{organization_id}/phone-numbers", response_model=OrganizationView)
+def replace_organization_phone_numbers(
+    organization_id: UUID,
+    payload: OrganizationPhoneNumbersInput,
+    _: Annotated[UserAccount, Depends(platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> OrganizationView:
+    organization = db.get(Organization, organization_id)
+    if organization is None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    phone_numbers = clean_phone_numbers(payload.phone_numbers)
+    db.execute(
+        delete(OrganizationPhoneNumber).where(
+            OrganizationPhoneNumber.organization_id == organization.id
+        )
+    )
+    db.add_all(
+        [
+            OrganizationPhoneNumber(organization_id=organization.id, phone_number=number)
+            for number in phone_numbers
+        ]
+    )
+    db.commit()
+    return organization_view(db, organization)
 
 
 @router.post(

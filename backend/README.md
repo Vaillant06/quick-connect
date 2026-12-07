@@ -36,6 +36,6 @@ The command prompts for the email and password. Login at `POST /auth/login`, use
 
 To reset an existing platform admin password, run `python -m app.cli reset-admin`. The command prompts for the admin email and new password, then revokes that account's existing sessions.
 
-Platform admins can create and list organizations at `/admin/organizations`, and create an organization's coordinator at `/admin/organizations/{organization_id}/coordinators`. These endpoints require the admin bearer token. The admin provides the coordinator's initial password (minimum 12 characters).
+Platform admins can create and list organizations at `/admin/organizations`, replace organization phone numbers at `/admin/organizations/{organization_id}/phone-numbers`, and create an organization's coordinator at `/admin/organizations/{organization_id}/coordinators`. Organization creation requires at least two contact numbers; existing organizations can be updated with the phone-number endpoint. These endpoints require the admin bearer token. The admin provides the coordinator's initial password (minimum 12 characters).
 
 Coordinators can manage the shared skills catalogue at `/coordinator/skills` and register, view, and update volunteers at `/coordinator/volunteers`. Volunteer operations are limited to the coordinator's organization. The coordinator sets the volunteer's initial password; profile changes are made by coordinators.

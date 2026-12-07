@@ -34,6 +34,17 @@ class Organization(Base):
     )
 
 
+class OrganizationPhoneNumber(Base):
+    __tablename__ = "organization_phone_numbers"
+
+    organization_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    phone_number: Mapped[str] = mapped_column(String(32), primary_key=True)
+
+
 class UserAccount(Base):
     __tablename__ = "user_accounts"
     __table_args__ = (
