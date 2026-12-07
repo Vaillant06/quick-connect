@@ -59,7 +59,10 @@ class AssistanceRequest(Base):
             name="ck_assistance_requests_claim_state",
         ),
         CheckConstraint(
-            "(source = 'public' AND organization_id IS NULL AND claim_state = 'available') OR "
+            "(source = 'public' AND claim_state = 'available' AND organization_id IS NULL "
+            "AND claim_actor_account_id IS NULL AND claimed_at IS NULL) OR "
+            "(source = 'public' AND claim_state = 'claimed' AND organization_id IS NOT NULL "
+            "AND claim_actor_account_id IS NOT NULL AND claimed_at IS NOT NULL) OR "
             "(source = 'phone' AND organization_id IS NOT NULL AND claim_state = 'claimed')",
             name="ck_assistance_requests_source_owner",
         ),
@@ -86,6 +89,10 @@ class AssistanceRequest(Base):
     submitted_by_account_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("user_accounts.id"), nullable=True
     )
+    claim_actor_account_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id"), nullable=True
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     claim_state: Mapped[str] = mapped_column(String(16), nullable=False)
     title: Mapped[str] = mapped_column(String(160), nullable=False)

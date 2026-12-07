@@ -7,6 +7,7 @@ from app.admin import router as admin_router
 from app.coordinator import router as coordinator_router
 from app.requests import coordinator_router as coordinator_requests_router
 from app.requests import public_router as public_requests_router
+from app.organization_requests import router as organization_requests_router
 from app.config import APP_NAME
 from app.database import database_is_available
 
@@ -16,6 +17,7 @@ app.include_router(admin_router)
 app.include_router(coordinator_router)
 app.include_router(coordinator_requests_router)
 app.include_router(public_requests_router)
+app.include_router(organization_requests_router)
 
 
 @app.get("/health")
