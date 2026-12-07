@@ -45,6 +45,98 @@ class OrganizationPhoneNumber(Base):
     phone_number: Mapped[str] = mapped_column(String(32), primary_key=True)
 
 
+class AssistanceRequest(Base):
+    __tablename__ = "assistance_requests"
+    __table_args__ = (
+        CheckConstraint("source IN ('public', 'phone')", name="ck_assistance_requests_source"),
+        CheckConstraint(
+            "status IN ('pending', 'ready_for_matching', 'matched', 'accepted', "
+            "'in_progress', 'completed', 'rejected', 'cancelled')",
+            name="ck_assistance_requests_status",
+        ),
+        CheckConstraint(
+            "claim_state IN ('available', 'claimed')",
+            name="ck_assistance_requests_claim_state",
+        ),
+        CheckConstraint(
+            "(source = 'public' AND organization_id IS NULL AND claim_state = 'available') OR "
+            "(source = 'phone' AND organization_id IS NOT NULL AND claim_state = 'claimed')",
+            name="ck_assistance_requests_source_owner",
+        ),
+        CheckConstraint(
+            "(source = 'public' AND submitted_by_account_id IS NULL) OR "
+            "(source = 'phone' AND submitted_by_account_id IS NOT NULL)",
+            name="ck_assistance_requests_source_creator",
+        ),
+        CheckConstraint("requested_volunteer_count > 0", name="ck_assistance_requests_volunteer_count"),
+        CheckConstraint(
+            "need_type IS NULL OR need_type IN ('healthcare', 'education', 'food', 'disaster_relief')",
+            name="ck_assistance_requests_need_type",
+        ),
+        CheckConstraint(
+            "urgency IS NULL OR urgency IN ('low', 'medium', 'high')",
+            name="ck_assistance_requests_urgency",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("organizations.id"), nullable=True, index=True
+    )
+    submitted_by_account_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id"), nullable=True
+    )
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    claim_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    requested_volunteer_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    need_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    urgency: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class RequestPrivateDetails(Base):
+    __tablename__ = "request_private_details"
+    __table_args__ = (
+        CheckConstraint(
+            "(latitude IS NULL AND longitude IS NULL) OR "
+            "(latitude IS NOT NULL AND longitude IS NOT NULL)",
+            name="ck_request_private_details_coordinate_pair",
+        ),
+        CheckConstraint(
+            "location_text IS NOT NULL OR latitude IS NOT NULL",
+            name="ck_request_private_details_location_present",
+        ),
+    )
+
+    request_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("assistance_requests.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    location_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    latitude: Mapped[float | None] = mapped_column(nullable=True)
+    longitude: Mapped[float | None] = mapped_column(nullable=True)
+    callback_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class RequestSuggestedSkill(Base):
+    __tablename__ = "request_suggested_skills"
+
+    request_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("assistance_requests.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    skill_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("skills.id"), primary_key=True
+    )
+
+
 class UserAccount(Base):
     __tablename__ = "user_accounts"
     __table_args__ = (
