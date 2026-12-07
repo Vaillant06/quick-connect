@@ -80,6 +80,16 @@ class AssistanceRequest(Base):
             "urgency IS NULL OR urgency IN ('low', 'medium', 'high')",
             name="ck_assistance_requests_urgency",
         ),
+        CheckConstraint(
+            "status != 'rejected' OR rejection_reason IS NOT NULL",
+            name="ck_assistance_requests_rejection_reason",
+        ),
+        CheckConstraint(
+            "status NOT IN ('ready_for_matching', 'matched', 'accepted', 'in_progress', 'completed') OR "
+            "(verified_by_account_id IS NOT NULL AND verified_at IS NOT NULL "
+            "AND need_type IS NOT NULL AND urgency IS NOT NULL)",
+            name="ck_assistance_requests_verified_fields",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -93,6 +103,11 @@ class AssistanceRequest(Base):
         Uuid(as_uuid=True), ForeignKey("user_accounts.id"), nullable=True
     )
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by_account_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id"), nullable=True
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     claim_state: Mapped[str] = mapped_column(String(16), nullable=False)
     title: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -133,6 +148,19 @@ class RequestPrivateDetails(Base):
 
 class RequestSuggestedSkill(Base):
     __tablename__ = "request_suggested_skills"
+
+    request_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("assistance_requests.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    skill_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("skills.id"), primary_key=True
+    )
+
+
+class RequestRequiredSkill(Base):
+    __tablename__ = "request_required_skills"
 
     request_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),

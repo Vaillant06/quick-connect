@@ -1,6 +1,6 @@
 """Public and coordinator request intake with read-only tracking lookup."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from app.coordinator import checked_skills, current_coordinator
 from app.models import (
     AssistanceRequest,
     RequestPrivateDetails,
+    RequestRequiredSkill,
     RequestSuggestedSkill,
     Skill,
     UserAccount,
@@ -69,6 +70,25 @@ class SkillView(BaseModel):
     name: str
 
 
+class VerifyRequestInput(BaseModel):
+    need_type: NeedType
+    urgency: Literal["low", "medium", "high"]
+    required_skill_ids: list[UUID] = Field(min_length=1)
+
+
+class RejectRequestInput(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class CoordinatorRequestView(RequestView):
+    claim_state: str
+    required_skill_ids: list[UUID]
+    required_skill_names: list[str]
+    verified_by_account_id: UUID | None
+    verified_at: datetime | None
+    rejection_reason: str | None
+
+
 def request_view(db: Session, request: AssistanceRequest) -> RequestView:
     private_details = db.get(RequestPrivateDetails, request.id)
     skills = list(
@@ -95,6 +115,47 @@ def request_view(db: Session, request: AssistanceRequest) -> RequestView:
         callback_phone=private_details.callback_phone if private_details else None,
         created_at=request.created_at,
     )
+
+
+def coordinator_request_view(
+    db: Session, request: AssistanceRequest
+) -> CoordinatorRequestView:
+    base = request_view(db, request)
+    skills = list(
+        db.scalars(
+            select(Skill)
+            .join(RequestRequiredSkill, RequestRequiredSkill.skill_id == Skill.id)
+            .where(RequestRequiredSkill.request_id == request.id)
+            .order_by(Skill.name)
+        )
+    )
+    return CoordinatorRequestView(
+        **base.model_dump(),
+        claim_state=request.claim_state,
+        required_skill_ids=[skill.id for skill in skills],
+        required_skill_names=[skill.name for skill in skills],
+        verified_by_account_id=request.verified_by_account_id,
+        verified_at=request.verified_at,
+        rejection_reason=request.rejection_reason,
+    )
+
+
+def owned_pending_request(
+    db: Session, coordinator: UserAccount, request_id: UUID
+) -> AssistanceRequest:
+    request = db.scalar(
+        select(AssistanceRequest)
+        .where(
+            AssistanceRequest.id == request_id,
+            AssistanceRequest.organization_id == coordinator.organization_id,
+        )
+        .with_for_update()
+    )
+    if request is None:
+        raise HTTPException(status_code=404, detail="Request not found in your organization")
+    if request.status != "pending":
+        raise HTTPException(status_code=409, detail="Only pending requests can be reviewed")
+    return request
 
 
 def save_request(
@@ -180,14 +241,58 @@ def create_phone_request(
     )
 
 
-@coordinator_router.get("/requests", response_model=list[RequestView])
+@coordinator_router.get("/requests", response_model=list[CoordinatorRequestView])
 def list_organization_requests(
     coordinator: Annotated[UserAccount, Depends(current_coordinator)],
     db: Annotated[Session, Depends(get_db)],
-) -> list[RequestView]:
+) -> list[CoordinatorRequestView]:
     requests = db.scalars(
         select(AssistanceRequest)
         .where(AssistanceRequest.organization_id == coordinator.organization_id)
         .order_by(AssistanceRequest.created_at.desc())
     )
-    return [request_view(db, request) for request in requests]
+    return [coordinator_request_view(db, request) for request in requests]
+
+
+@coordinator_router.post(
+    "/requests/{request_id}/verify", response_model=CoordinatorRequestView
+)
+def verify_request(
+    request_id: UUID,
+    payload: VerifyRequestInput,
+    coordinator: Annotated[UserAccount, Depends(current_coordinator)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CoordinatorRequestView:
+    request = owned_pending_request(db, coordinator, request_id)
+    skills = checked_skills(db, payload.required_skill_ids)
+    request.need_type = payload.need_type
+    request.urgency = payload.urgency
+    request.status = "ready_for_matching"
+    request.verified_by_account_id = coordinator.id
+    request.verified_at = datetime.now(timezone.utc)
+    db.add_all(
+        [RequestRequiredSkill(request_id=request.id, skill_id=skill.id) for skill in skills]
+    )
+    db.commit()
+    db.refresh(request)
+    return coordinator_request_view(db, request)
+
+
+@coordinator_router.post(
+    "/requests/{request_id}/reject", response_model=CoordinatorRequestView
+)
+def reject_request(
+    request_id: UUID,
+    payload: RejectRequestInput,
+    coordinator: Annotated[UserAccount, Depends(current_coordinator)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CoordinatorRequestView:
+    reason = payload.reason.strip()
+    if len(reason) < 3:
+        raise HTTPException(status_code=422, detail="Provide a rejection reason")
+    request = owned_pending_request(db, coordinator, request_id)
+    request.status = "rejected"
+    request.rejection_reason = reason
+    db.commit()
+    db.refresh(request)
+    return coordinator_request_view(db, request)
