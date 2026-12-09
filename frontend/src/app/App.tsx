@@ -3,6 +3,7 @@ import ProtectedRoute from "../auth/ProtectedRoute";
 import AppLayout from "../components/AppLayout";
 import HomePage from "../pages/HomePage";
 import PlaceholderPage from "../pages/PlaceholderPage";
+import RequestPage from "../pages/RequestPage";
 import RoleLandingPage from "../pages/RoleLandingPage";
 import SignInPage from "../pages/SignInPage";
 
@@ -14,13 +15,7 @@ export default function App() {
         <Route path="sign-in" element={<SignInPage />} />
         <Route
           path="request"
-          element={
-            <PlaceholderPage
-              eyebrow="Community support"
-              title="Request help"
-              description="The public request form will be built in the next frontend step."
-            />
-          }
+          element={<RequestPage />}
         />
         <Route
           path="track"

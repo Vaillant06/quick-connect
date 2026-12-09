@@ -16,7 +16,7 @@ The frontend runs at `http://localhost:5173`. In development, `/api` requests ar
 
 Create a production build with `npm run build` and preview it with `npm run preview`.
 
-The frontend has a shared layout, public route placeholders, an API client, and role-based sign-in for volunteers, coordinators, and platform admins. Sign-in validates the selected role against `/auth/me`. The bearer token is held in tab-scoped `sessionStorage`, checked on reload, cleared on sign-out, and discarded when the API reports an expired session. Role-specific workspaces are placeholders for later steps.
+The frontend has a shared layout, a public request form, an API client, and role-based sign-in for volunteers, coordinators, and platform admins. Public requests use `/public/skills` and `/public/requests`; they support typed location or browser coordinates and optional callback phone. Sign-in validates the selected role against `/auth/me`. The bearer token is held in tab-scoped `sessionStorage`, checked on reload, cleared on sign-out, and discarded when the API reports an expired session. Role-specific workspaces are placeholders for later steps. Offline draft persistence and queued submission remain a separate frontend step.
 
 ## Design tokens
 
