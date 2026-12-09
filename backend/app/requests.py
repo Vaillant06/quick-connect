@@ -20,6 +20,7 @@ from app.models import (
     UserAccount,
     VolunteerAssignment,
 )
+from app.notification_service import add_volunteer_notification
 from app.retention import audit_and_remove_operational_details
 
 public_router = APIRouter(prefix="/public", tags=["public requests"])
@@ -346,6 +347,24 @@ def cancel_request(
     request.cancelled_at = now
     request.closed_at = now
     result = coordinator_request_view(db, request)
+    active_assignments = list(
+        db.scalars(
+            select(VolunteerAssignment)
+            .where(
+                VolunteerAssignment.request_id == request.id,
+                VolunteerAssignment.status.in_(("invited", "accepted", "in_progress")),
+            )
+            .with_for_update()
+        )
+    )
+    for assignment in active_assignments:
+        add_volunteer_notification(
+            db,
+            assignment.volunteer_user_account_id,
+            request.id,
+            "request_cancelled",
+            assignment.invitation_round,
+        )
     audit_and_remove_operational_details(db, request.id, "cancelled", now)
     db.commit()
     return result

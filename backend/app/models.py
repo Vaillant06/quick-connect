@@ -355,3 +355,29 @@ class AuditEvent(Base):
     request_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
     event_type: Mapped[str] = mapped_column(String(16), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class VolunteerNotification(Base):
+    __tablename__ = "volunteer_notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('invitation', 'assignment_awarded', 'not_selected', 'request_cancelled')",
+            name="ck_volunteer_notifications_event_type",
+        ),
+        Index("ix_volunteer_notifications_recipient_created", "recipient_user_account_id", "created_at"),
+        Index("ix_volunteer_notifications_request_id", "request_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    recipient_user_account_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    request_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("assistance_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    invitation_round: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

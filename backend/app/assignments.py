@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import current_session, get_db
+from app.notification_service import add_volunteer_notification
 from app.models import (
     AssistanceRequest,
     RequestPrivateDetails,
@@ -122,6 +123,14 @@ def create_invitation_batch(
         for rank, volunteer_id in enumerate(selected_ids, start=1)
     ]
     db.add_all(assignments)
+    for assignment in assignments:
+        add_volunteer_notification(
+            db,
+            assignment.volunteer_user_account_id,
+            request.id,
+            "invitation",
+            request.invitation_round,
+        )
     return assignments
 
 
@@ -217,6 +226,13 @@ def _refresh_request_status(db: Session, request: AssistanceRequest) -> None:
         for assignment in assignments:
             if assignment.status == "invited":
                 assignment.status = "cancelled"
+                add_volunteer_notification(
+                    db,
+                    assignment.volunteer_user_account_id,
+                    request.id,
+                    "not_selected",
+                    assignment.invitation_round,
+                )
 
 
 def _transition_assignment(
@@ -240,6 +256,13 @@ def _transition_assignment(
         if request.status != "matched":
             raise HTTPException(status_code=409, detail="This request is no longer accepting volunteers")
         assignment.accepted_at = now
+        add_volunteer_notification(
+            db,
+            volunteer.id,
+            request.id,
+            "assignment_awarded",
+            assignment.invitation_round,
+        )
     elif next_status == "in_progress":
         if request.status not in ("accepted", "in_progress"):
             raise HTTPException(status_code=409, detail="The request is not ready to start")
