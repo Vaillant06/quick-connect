@@ -46,6 +46,8 @@ Coordinators in active organizations can view pending public requests at `GET /o
 
 Coordinators can verify an owned pending request at `POST /coordinator/requests/{request_id}/verify` by assigning one of the four need types, an urgency, and one or more required skills. Invalid requests can be rejected at `POST /coordinator/requests/{request_id}/reject` with a recorded reason. Verification and rejection are limited to requests owned by the coordinator's organization; these endpoints do not start matching.
 
+Coordinators can cancel any open request owned by their organization at `POST /coordinator/requests/{request_id}/cancel` with a reason. Cancellation records the coordinator and time, cancels that request's invited/accepted/in-progress assignments, and deletes its private location and callback details. Request-ID lookup returns a redacted summary and status for completed, rejected, and cancelled requests.
+
 Volunteers can list their assignments at `GET /volunteer/assignments`, accept an invitation at `POST /volunteer/assignments/{assignment_id}/accept`, start an accepted assignment at `/start`, and complete an in-progress assignment at `/complete`. Assignment details omit location and callback phone until the volunteer accepts, and hide them again after completion. Request status becomes `accepted` after the requested number of volunteers accept, `in_progress` when an accepted volunteer starts, and `completed` when the requested number complete. A ranked invitation-batch helper is available for the future matching service; there is no manual assignment endpoint.
 
 Apply the assignment lifecycle schema with `alembic upgrade head`.
