@@ -7,10 +7,10 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import password_hash
-from app.database import engine
+from app.api.auth import password_hash
+from app.core.database import engine
 from app.models import UserAccount, UserSession
-from app.retention import cleanup_expired_records
+from app.services.retention import cleanup_expired_records
 
 
 def create_admin() -> None:

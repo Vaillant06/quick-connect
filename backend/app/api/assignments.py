@@ -10,8 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import current_session, get_db
-from app.notification_service import add_volunteer_notification
+from app.api.auth import current_session, get_db
+from app.services.notification_service import add_volunteer_notification
 from app.models import (
     AssistanceRequest,
     RequestPrivateDetails,
@@ -23,7 +23,7 @@ from app.models import (
     VolunteerExperience,
     VolunteerProfile,
 )
-from app.retention import audit_and_remove_operational_details
+from app.services.retention import audit_and_remove_operational_details
 
 router = APIRouter(prefix="/volunteer/assignments", tags=["volunteer assignments"])
 ACTIVE_ASSIGNMENT_STATES = ("invited", "accepted", "in_progress")

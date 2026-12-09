@@ -3,7 +3,7 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.config import sqlalchemy_database_url
+from app.core.config import sqlalchemy_database_url
 
 engine = create_engine(
     sqlalchemy_database_url(),

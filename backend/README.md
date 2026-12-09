@@ -24,6 +24,8 @@ Keep `.env` local. Do not commit credentials from it.
 
 The current schema includes organizations and user accounts, volunteer profiles, the shared skill catalogue, volunteer-skill links, per-need-type completed-task counts, and revocable login sessions. Run `alembic upgrade head` to apply pending migrations.
 
+Backend modules are grouped by purpose: `app/api` contains HTTP routers, `app/models` contains database models, `app/services` contains retention and notification operations, and `app/core` contains configuration and database setup. `app/main.py` assembles the API; `app/cli.py` contains administrative commands.
+
 ## Authentication
 
 Create the first platform administrator after applying migrations:

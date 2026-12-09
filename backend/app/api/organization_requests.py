@@ -8,10 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.auth import get_db
-from app.coordinator import current_coordinator
+from app.api.auth import get_db
+from app.api.coordinator import current_coordinator
 from app.models import AssistanceRequest, Organization, UserAccount
-from app.requests import RequestView, request_view
+from app.api.requests import RequestView, request_view
 
 router = APIRouter(prefix="/organizations", tags=["organization requests"])
 

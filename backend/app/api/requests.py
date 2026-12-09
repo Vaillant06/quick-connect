@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import get_db
-from app.coordinator import checked_skills, current_coordinator
+from app.api.auth import get_db
+from app.api.coordinator import checked_skills, current_coordinator
 from app.models import (
     AssistanceRequest,
     RequestPrivateDetails,
@@ -20,8 +20,8 @@ from app.models import (
     UserAccount,
     VolunteerAssignment,
 )
-from app.notification_service import add_volunteer_notification
-from app.retention import audit_and_remove_operational_details
+from app.services.notification_service import add_volunteer_notification
+from app.services.retention import audit_and_remove_operational_details
 
 public_router = APIRouter(prefix="/public", tags=["public requests"])
 coordinator_router = APIRouter(prefix="/coordinator", tags=["coordinator requests"])

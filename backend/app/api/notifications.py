@@ -9,8 +9,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.assignments import current_volunteer
-from app.auth import get_db
+from app.api.assignments import current_volunteer
+from app.api.auth import get_db
 from app.models import AssistanceRequest, UserAccount, VolunteerNotification
 
 router = APIRouter(prefix="/volunteer/notifications", tags=["volunteer notifications"])

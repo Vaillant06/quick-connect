@@ -2,16 +2,16 @@
 
 from fastapi import FastAPI, HTTPException
 
-from app.auth import router as auth_router
-from app.admin import router as admin_router
-from app.coordinator import router as coordinator_router
-from app.requests import coordinator_router as coordinator_requests_router
-from app.requests import public_router as public_requests_router
-from app.organization_requests import router as organization_requests_router
-from app.assignments import router as volunteer_assignments_router
-from app.notifications import router as volunteer_notifications_router
-from app.config import APP_NAME
-from app.database import database_is_available
+from app.api.auth import router as auth_router
+from app.api.admin import router as admin_router
+from app.api.coordinator import router as coordinator_router
+from app.api.requests import coordinator_router as coordinator_requests_router
+from app.api.requests import public_router as public_requests_router
+from app.api.organization_requests import router as organization_requests_router
+from app.api.assignments import router as volunteer_assignments_router
+from app.api.notifications import router as volunteer_notifications_router
+from app.core.config import APP_NAME
+from app.core.database import database_is_available
 
 app = FastAPI(title=APP_NAME, version="0.1.0")
 app.include_router(auth_router)
