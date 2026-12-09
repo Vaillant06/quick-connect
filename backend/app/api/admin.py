@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.auth import current_session, get_db, password_hash
+from app.api.auth import current_session, get_db, password_hash
 from app.models import Organization, OrganizationPhoneNumber, UserAccount, UserSession
 
 router = APIRouter(prefix="/admin", tags=["platform administration"])

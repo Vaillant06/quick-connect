@@ -24,6 +24,8 @@ Keep `.env` local. Do not commit credentials from it.
 
 The current schema includes organizations and user accounts, volunteer profiles, the shared skill catalogue, volunteer-skill links, per-need-type completed-task counts, and revocable login sessions. Run `alembic upgrade head` to apply pending migrations.
 
+Backend modules are grouped by purpose: `app/api` contains HTTP routers, `app/models` contains database models, `app/services` contains retention and notification operations, and `app/core` contains configuration and database setup. `app/main.py` assembles the API; `app/cli.py` contains administrative commands.
+
 ## Authentication
 
 Create the first platform administrator after applying migrations:
@@ -40,8 +42,16 @@ Platform admins can create and list organizations at `/admin/organizations`, rep
 
 Coordinators can manage the shared skills catalogue at `/coordinator/skills` and register, view, and update volunteers at `/coordinator/volunteers`. Volunteer operations are limited to the coordinator's organization. The coordinator sets the volunteer's initial password; profile changes are made by coordinators.
 
-Public requests can be submitted at `POST /public/requests` without signing in and looked up read-only at `GET /public/requests/{request_id}`. The lookup ID is a random UUID. Phone requests are entered by coordinators at `POST /coordinator/requests`; their list is available at `GET /coordinator/requests`. Requests start as `pending`. Public requests are unassigned; phone requests are associated with the recording coordinator's organization. Request location and callback details are stored separately from the request summary to support later retention cleanup. Verification, matching, and closure cleanup are not implemented yet.
+Public requests can be submitted at `POST /public/requests` without signing in and looked up read-only at `GET /public/requests/{request_id}`. The lookup ID is a random UUID. Phone requests are entered by coordinators at `POST /coordinator/requests`; their list is available at `GET /coordinator/requests`. Requests start as `pending`. Public requests are unassigned; phone requests are associated with the recording coordinator's organization. Request location and callback details are stored separately from the request summary.
 
 Coordinators in active organizations can view pending public requests at `GET /organizations/central-requests` and permanently claim one with `POST /organizations/central-requests/{request_id}/claim`. A concurrent or later claim receives HTTP 409 with the current organization name when available. There is no release operation.
 
 Coordinators can verify an owned pending request at `POST /coordinator/requests/{request_id}/verify` by assigning one of the four need types, an urgency, and one or more required skills. Invalid requests can be rejected at `POST /coordinator/requests/{request_id}/reject` with a recorded reason. Verification and rejection are limited to requests owned by the coordinator's organization; these endpoints do not start matching.
+
+Coordinators can cancel any open request owned by their organization at `POST /coordinator/requests/{request_id}/cancel` with a reason. Rejection and cancellation create a minimal audit event, then remove private location/callback details and assignment records. Completion does the same once the required number of volunteers finish. Request-ID lookup returns a redacted summary and status for closed requests. Closed request summaries and minimal audit events are removed after 30 days.
+
+Volunteers can list their assignments at `GET /volunteer/assignments`, accept an invitation at `POST /volunteer/assignments/{assignment_id}/accept`, start an accepted assignment at `/start`, and complete an in-progress assignment at `/complete`. Assignment details omit location and callback phone until the volunteer accepts, and hide them again after completion. Request status becomes `accepted` after the requested number of volunteers accept, `in_progress` when an accepted volunteer starts, and `completed` when the requested number complete. A ranked invitation-batch helper is available for the future matching service; there is no manual assignment endpoint.
+
+Volunteers can view their in-platform inbox at `GET /volunteer/notifications` (optionally filter with `unread_only=true`) and mark an item read with `PATCH /volunteer/notifications/{notification_id}/read`. Notifications are created for new invitations, volunteers who accept an invitation, invitations closed after the required volunteers accept, and coordinator cancellation. The inbox includes the request ID, title, current status, event time, and read state. Notifications are removed when their request summary is deleted after 30 days. There is no push, SMS, or email delivery.
+
+Apply pending schema changes with `alembic upgrade head`. Run the retention cleanup manually with `python -m app.cli cleanup-retention`; scheduling it is a deployment task for a later step.

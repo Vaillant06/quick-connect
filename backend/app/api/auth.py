@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database import engine
+from app.core.database import engine
 from app.models import UserAccount, UserSession
 
 router = APIRouter(prefix="/auth", tags=["authentication"])

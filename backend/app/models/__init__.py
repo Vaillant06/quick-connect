@@ -9,9 +9,11 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -90,6 +92,11 @@ class AssistanceRequest(Base):
             "AND need_type IS NOT NULL AND urgency IS NOT NULL)",
             name="ck_assistance_requests_verified_fields",
         ),
+        CheckConstraint(
+            "invitation_batch_size IS NULL OR invitation_batch_size > 0",
+            name="ck_assistance_requests_invitation_batch_size",
+        ),
+        CheckConstraint("invitation_round >= 0", name="ck_assistance_requests_invitation_round"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -108,6 +115,14 @@ class AssistanceRequest(Base):
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancelled_by_account_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id"), nullable=True
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invitation_batch_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    invitation_round: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     claim_state: Mapped[str] = mapped_column(String(16), nullable=False)
     title: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -282,3 +297,87 @@ class VolunteerExperience(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+
+class VolunteerAssignment(Base):
+    __tablename__ = "volunteer_assignments"
+    __table_args__ = (
+        UniqueConstraint(
+            "request_id",
+            "volunteer_user_account_id",
+            name="uq_assignment_request_volunteer",
+        ),
+        CheckConstraint(
+            "status IN ('invited', 'accepted', 'in_progress', 'completed', 'cancelled')",
+            name="ck_volunteer_assignments_status",
+        ),
+        CheckConstraint("invitation_round > 0", name="ck_volunteer_assignments_round"),
+        CheckConstraint("invitation_rank > 0", name="ck_volunteer_assignments_rank"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    request_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("assistance_requests.id", ondelete="CASCADE"), index=True
+    )
+    volunteer_user_account_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id"), index=True
+    )
+    invitation_round: Mapped[int] = mapped_column(Integer, nullable=False)
+    invitation_rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="invited")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+Index(
+    "uq_volunteer_assignments_one_active_per_volunteer",
+    VolunteerAssignment.volunteer_user_account_id,
+    unique=True,
+    postgresql_where=text("status IN ('invited', 'accepted', 'in_progress')"),
+)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        UniqueConstraint("request_id", "event_type", name="uq_audit_event_request_type"),
+        CheckConstraint(
+            "event_type IN ('completed', 'rejected', 'cancelled')",
+            name="ck_audit_events_event_type",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    request_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class VolunteerNotification(Base):
+    __tablename__ = "volunteer_notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('invitation', 'assignment_awarded', 'not_selected', 'request_cancelled')",
+            name="ck_volunteer_notifications_event_type",
+        ),
+        Index("ix_volunteer_notifications_recipient_created", "recipient_user_account_id", "created_at"),
+        Index("ix_volunteer_notifications_request_id", "request_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    recipient_user_account_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    request_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("assistance_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    invitation_round: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

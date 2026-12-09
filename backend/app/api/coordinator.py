@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import current_session, get_db, password_hash
+from app.api.auth import current_session, get_db, password_hash
 from app.models import Skill, UserAccount, UserSession, VolunteerProfile, VolunteerSkill
 
 router = APIRouter(prefix="/coordinator", tags=["coordinator"])

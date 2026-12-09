@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import get_db
-from app.coordinator import checked_skills, current_coordinator
+from app.api.auth import get_db
+from app.api.coordinator import checked_skills, current_coordinator
 from app.models import (
     AssistanceRequest,
     RequestPrivateDetails,
@@ -18,7 +18,10 @@ from app.models import (
     RequestSuggestedSkill,
     Skill,
     UserAccount,
+    VolunteerAssignment,
 )
+from app.services.notification_service import add_volunteer_notification
+from app.services.retention import audit_and_remove_operational_details
 
 public_router = APIRouter(prefix="/public", tags=["public requests"])
 coordinator_router = APIRouter(prefix="/coordinator", tags=["coordinator requests"])
@@ -80,6 +83,10 @@ class RejectRequestInput(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
 
 
+class CancelRequestInput(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+
 class CoordinatorRequestView(RequestView):
     claim_state: str
     required_skill_ids: list[UUID]
@@ -87,10 +94,14 @@ class CoordinatorRequestView(RequestView):
     verified_by_account_id: UUID | None
     verified_at: datetime | None
     rejection_reason: str | None
+    cancellation_reason: str | None
+    cancelled_by_account_id: UUID | None
+    cancelled_at: datetime | None
 
 
 def request_view(db: Session, request: AssistanceRequest) -> RequestView:
-    private_details = db.get(RequestPrivateDetails, request.id)
+    closed = request.status in ("completed", "rejected", "cancelled")
+    private_details = None if closed else db.get(RequestPrivateDetails, request.id)
     skills = list(
         db.scalars(
             select(Skill)
@@ -137,6 +148,9 @@ def coordinator_request_view(
         verified_by_account_id=request.verified_by_account_id,
         verified_at=request.verified_at,
         rejection_reason=request.rejection_reason,
+        cancellation_reason=request.cancellation_reason,
+        cancelled_by_account_id=request.cancelled_by_account_id,
+        cancelled_at=request.cancelled_at,
     )
 
 
@@ -293,6 +307,64 @@ def reject_request(
     request = owned_pending_request(db, coordinator, request_id)
     request.status = "rejected"
     request.rejection_reason = reason
+    now = datetime.now(timezone.utc)
+    request.closed_at = now
+    result = coordinator_request_view(db, request)
+    audit_and_remove_operational_details(db, request.id, "rejected", now)
     db.commit()
-    db.refresh(request)
-    return coordinator_request_view(db, request)
+    return result
+
+
+@coordinator_router.post(
+    "/requests/{request_id}/cancel", response_model=CoordinatorRequestView
+)
+def cancel_request(
+    request_id: UUID,
+    payload: CancelRequestInput,
+    coordinator: Annotated[UserAccount, Depends(current_coordinator)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CoordinatorRequestView:
+    reason = payload.reason.strip()
+    if len(reason) < 3:
+        raise HTTPException(status_code=422, detail="Provide a cancellation reason")
+    request = db.scalar(
+        select(AssistanceRequest)
+        .where(
+            AssistanceRequest.id == request_id,
+            AssistanceRequest.organization_id == coordinator.organization_id,
+        )
+        .with_for_update()
+    )
+    if request is None:
+        raise HTTPException(status_code=404, detail="Request not found in your organization")
+    if request.status in ("completed", "rejected", "cancelled"):
+        raise HTTPException(status_code=409, detail="This request is already closed")
+
+    request.status = "cancelled"
+    request.cancellation_reason = reason
+    request.cancelled_by_account_id = coordinator.id
+    now = datetime.now(timezone.utc)
+    request.cancelled_at = now
+    request.closed_at = now
+    result = coordinator_request_view(db, request)
+    active_assignments = list(
+        db.scalars(
+            select(VolunteerAssignment)
+            .where(
+                VolunteerAssignment.request_id == request.id,
+                VolunteerAssignment.status.in_(("invited", "accepted", "in_progress")),
+            )
+            .with_for_update()
+        )
+    )
+    for assignment in active_assignments:
+        add_volunteer_notification(
+            db,
+            assignment.volunteer_user_account_id,
+            request.id,
+            "request_cancelled",
+            assignment.invitation_round,
+        )
+    audit_and_remove_operational_details(db, request.id, "cancelled", now)
+    db.commit()
+    return result
