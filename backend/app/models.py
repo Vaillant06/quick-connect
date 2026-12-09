@@ -120,6 +120,7 @@ class AssistanceRequest(Base):
         Uuid(as_uuid=True), ForeignKey("user_accounts.id"), nullable=True
     )
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     invitation_batch_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
     invitation_round: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     source: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -338,3 +339,19 @@ Index(
     unique=True,
     postgresql_where=text("status IN ('invited', 'accepted', 'in_progress')"),
 )
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        UniqueConstraint("request_id", "event_type", name="uq_audit_event_request_type"),
+        CheckConstraint(
+            "event_type IN ('completed', 'rejected', 'cancelled')",
+            name="ck_audit_events_event_type",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    request_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

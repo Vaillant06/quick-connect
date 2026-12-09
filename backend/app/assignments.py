@@ -19,8 +19,10 @@ from app.models import (
     UserAccount,
     UserSession,
     VolunteerAssignment,
+    VolunteerExperience,
     VolunteerProfile,
 )
+from app.retention import audit_and_remove_operational_details
 
 router = APIRouter(prefix="/volunteer/assignments", tags=["volunteer assignments"])
 ACTIVE_ASSIGNMENT_STATES = ("invited", "accepted", "in_progress")
@@ -246,16 +248,33 @@ def _transition_assignment(
         if request.status != "in_progress":
             raise HTTPException(status_code=409, detail="The request is not in progress")
         assignment.completed_at = now
+        if request.need_type is not None:
+            experience = db.get(VolunteerExperience, (volunteer.id, request.need_type))
+            if experience is None:
+                db.add(
+                    VolunteerExperience(
+                        user_account_id=volunteer.id,
+                        need_type=request.need_type,
+                        completed_task_count=1,
+                    )
+                )
+            else:
+                experience.completed_task_count += 1
     assignment.status = next_status
     _refresh_request_status(db, request)
+    result = _assignment_view(db, request, assignment)
+    if request.status == "completed":
+        request.closed_at = now
+        audit_and_remove_operational_details(db, request.id, "completed", now)
     try:
         db.commit()
     except IntegrityError as error:
         db.rollback()
         raise HTTPException(status_code=409, detail="Assignment changed concurrently; retry") from error
-    db.refresh(assignment)
-    db.refresh(request)
-    return _assignment_view(db, request, assignment)
+    if request.status != "completed":
+        db.refresh(assignment)
+        db.refresh(request)
+    return result
 
 
 @router.get("", response_model=list[VolunteerAssignmentView])

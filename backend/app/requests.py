@@ -20,6 +20,7 @@ from app.models import (
     UserAccount,
     VolunteerAssignment,
 )
+from app.retention import audit_and_remove_operational_details
 
 public_router = APIRouter(prefix="/public", tags=["public requests"])
 coordinator_router = APIRouter(prefix="/coordinator", tags=["coordinator requests"])
@@ -305,9 +306,12 @@ def reject_request(
     request = owned_pending_request(db, coordinator, request_id)
     request.status = "rejected"
     request.rejection_reason = reason
+    now = datetime.now(timezone.utc)
+    request.closed_at = now
+    result = coordinator_request_view(db, request)
+    audit_and_remove_operational_details(db, request.id, "rejected", now)
     db.commit()
-    db.refresh(request)
-    return coordinator_request_view(db, request)
+    return result
 
 
 @coordinator_router.post(
@@ -338,23 +342,10 @@ def cancel_request(
     request.status = "cancelled"
     request.cancellation_reason = reason
     request.cancelled_by_account_id = coordinator.id
-    request.cancelled_at = datetime.now(timezone.utc)
-    assignments = list(
-        db.scalars(
-            select(VolunteerAssignment)
-            .where(
-                VolunteerAssignment.request_id == request.id,
-                VolunteerAssignment.status.in_(("invited", "accepted", "in_progress")),
-            )
-            .with_for_update()
-        )
-    )
-    for assignment in assignments:
-        assignment.status = "cancelled"
-
-    private_details = db.get(RequestPrivateDetails, request.id)
-    if private_details is not None:
-        db.delete(private_details)
+    now = datetime.now(timezone.utc)
+    request.cancelled_at = now
+    request.closed_at = now
+    result = coordinator_request_view(db, request)
+    audit_and_remove_operational_details(db, request.id, "cancelled", now)
     db.commit()
-    db.refresh(request)
-    return coordinator_request_view(db, request)
+    return result
