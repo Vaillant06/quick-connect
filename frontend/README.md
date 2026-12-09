@@ -12,11 +12,11 @@ cp .env.example .env
 npm run dev
 ```
 
-The frontend runs at `http://localhost:5173` and expects the backend at `http://localhost:8000` by default. Set `VITE_API_BASE_URL` in `.env` to use another backend URL.
+The frontend runs at `http://localhost:5173`. In development, `/api` requests are proxied to the backend at `http://localhost:8000`, avoiding a browser cross-origin request. Set `VITE_API_BASE_URL` in `.env` if your deployment uses a different API path or URL; production hosting should proxy that path to FastAPI.
 
 Create a production build with `npm run build` and preview it with `npm run preview`.
 
-The current step provides the shared layout, route placeholders, base styling, and API client. Workflow pages will be added in later steps.
+The frontend has a shared layout, public route placeholders, an API client, and role-based sign-in for volunteers, coordinators, and platform admins. Sign-in validates the selected role against `/auth/me`. The bearer token is held in tab-scoped `sessionStorage`, checked on reload, cleared on sign-out, and discarded when the API reports an expired session. Role-specific workspaces are placeholders for later steps.
 
 ## Design tokens
 

@@ -1,6 +1,9 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
+import { useAuth } from "../auth/AuthProvider";
+import { ROLE_LABELS } from "../auth/types";
 
 export default function AppLayout() {
+  const { account, logout } = useAuth();
   return (
     <div className="site-shell">
       <header className="site-header">
@@ -11,7 +14,16 @@ export default function AppLayout() {
         <nav className="main-nav" aria-label="Main navigation">
           <NavLink to="/request">Request help</NavLink>
           <NavLink to="/track">Track request</NavLink>
-          <NavLink className="nav-sign-in" to="/sign-in">Sign in</NavLink>
+          {account ? (
+            <>
+              <span className="account-label">{ROLE_LABELS[account.role]}</span>
+              <button className="nav-sign-in sign-out-button" type="button" onClick={() => void logout()}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <NavLink className="nav-sign-in" to="/sign-in">Sign in</NavLink>
+          )}
         </nav>
       </header>
       <main id="main-content" className="site-main">

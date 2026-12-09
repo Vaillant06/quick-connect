@@ -1,13 +1,17 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
+import ProtectedRoute from "../auth/ProtectedRoute";
 import AppLayout from "../components/AppLayout";
 import HomePage from "../pages/HomePage";
 import PlaceholderPage from "../pages/PlaceholderPage";
+import RoleLandingPage from "../pages/RoleLandingPage";
+import SignInPage from "../pages/SignInPage";
 
 export default function App() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
         <Route index element={<HomePage />} />
+        <Route path="sign-in" element={<SignInPage />} />
         <Route
           path="request"
           element={
@@ -28,25 +32,18 @@ export default function App() {
             />
           }
         />
-        <Route
-          path="sign-in"
-          element={
-            <PlaceholderPage
-              eyebrow="Volunteer and staff access"
-              title="Sign in"
-              description="Role-based sign-in will be added in the authentication step."
-            />
-          }
-        />
+        <Route element={<ProtectedRoute roles={["volunteer"]} />}>
+          <Route path="volunteer" element={<RoleLandingPage />} />
+        </Route>
+        <Route element={<ProtectedRoute roles={["coordinator"]} />}>
+          <Route path="coordinator" element={<RoleLandingPage />} />
+        </Route>
+        <Route element={<ProtectedRoute roles={["platform_admin"]} />}>
+          <Route path="admin" element={<RoleLandingPage />} />
+        </Route>
         <Route
           path="*"
-          element={
-            <PlaceholderPage
-              eyebrow="Page not found"
-              title="We can’t find that page"
-              description="The link may have changed or the page may not exist yet."
-            />
-          }
+          element={<Navigate to="/" replace />}
         />
       </Route>
     </Routes>

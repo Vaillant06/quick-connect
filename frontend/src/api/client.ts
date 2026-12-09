@@ -1,4 +1,4 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/$/, "");
 
 export class ApiError extends Error {
   constructor(
@@ -30,6 +30,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (response.status === 204) return undefined as T;
   const responseBody: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      window.dispatchEvent(new Event("quickconnect:session-expired"));
+    }
     const detail =
       typeof responseBody === "object" && responseBody !== null && "detail" in responseBody
         ? String(responseBody.detail)

@@ -60,6 +60,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 .main-nav a:hover, .main-nav a.active { color: var(--green); }
 .main-nav .nav-sign-in { color: white; background: var(--ink); border-radius: 8px; padding: 11px 18px; }
 .main-nav .nav-sign-in:hover, .main-nav .nav-sign-in.active { background: var(--green); color: white; }
+.account-label { max-width: 180px; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.sign-out-button { border: 0; cursor: pointer; font-weight: 700; }
 
 .site-main { flex: 1; }
 .home-page { width: min(1160px, calc(100% - 64px)); margin: 0 auto; font-family: Manrope, ui-sans-serif, system-ui, sans-serif; }
@@ -140,6 +142,29 @@ h1, h2, h3 { font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, 
 .status-completed { color: var(--status-completed); background: #ecfdf3; }
 .status-urgent { color: var(--status-urgent); background: #fef2f2; }
 .status-cancelled { color: var(--status-cancelled); background: #f1f5f9; }
+.auth-page { min-height: 68vh; display: grid; place-items: center; padding: 48px 24px; }
+.auth-card { width: min(100%, 480px); padding: 34px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 18px 50px rgba(23, 43, 36, .07); }
+.auth-card .eyebrow { margin-bottom: 12px; }
+.auth-card h1 { margin-bottom: 9px; font-size: 34px; letter-spacing: -.045em; }
+.auth-intro { margin-bottom: 24px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.auth-notice, .auth-error { margin: 0 0 16px; border-radius: 8px; padding: 11px 13px; font-size: 13px; line-height: 1.5; }
+.auth-notice { color: #854d0e; background: #fffbeb; }
+.auth-error { color: #b91c1c; background: #fef2f2; }
+.role-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 20px; border: 0; padding: 0; }
+.role-picker legend { margin-bottom: 9px; color: var(--text); font-size: 13px; font-weight: 700; }
+.role-option { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 7px; color: #586a62; cursor: pointer; font-size: 11px; font-weight: 650; text-align: center; }
+.role-option.selected { border-color: var(--primary); color: var(--primary); background: #f0fdf4; }
+.role-option input { width: 14px; height: 14px; margin: 0; accent-color: var(--primary); }
+.form-field { display: grid; gap: 7px; margin: 0 0 16px; color: var(--text); font-size: 13px; font-weight: 650; }
+.form-field input { width: 100%; min-height: 45px; border: 1px solid #cad7cf; border-radius: 8px; padding: 0 12px; color: var(--text); background: white; font-weight: 400; }
+.form-field input:focus { border-color: var(--primary); outline: 3px solid rgba(21, 128, 61, .15); }
+.auth-submit { width: 100%; margin-top: 4px; cursor: pointer; }
+.auth-submit:disabled { cursor: wait; opacity: .72; }
+.auth-return { margin: 20px 0 0; text-align: center; font-size: 12px; }
+.auth-return a { color: var(--secondary); font-weight: 700; }
+.auth-loading { min-height: 50vh; display: grid; place-items: center; color: var(--muted); }
+.role-landing { min-height: 45vh; }
+.account-email { color: var(--secondary); font-weight: 700; }
 .site-footer { width: min(1160px, calc(100% - 64px)); margin: 0 auto; padding: 21px 0 25px; display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); color: #75847e; font-size: 11px; }
 .site-footer span:first-child { color: var(--ink); font-weight: 750; }
 
@@ -159,6 +184,7 @@ h1, h2, h3 { font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, 
   .brand { font-size: 17px; }
   .main-nav { width: 100%; gap: 18px; overflow-x: auto; padding: 1px 0 2px; font-size: 12px; }
   .main-nav .nav-sign-in { margin-left: auto; padding: 8px 12px; }
+  .account-label { display: none; }
   .home-page { width: calc(100% - 32px); }
   .hero { padding-top: 42px; }
   .hero h1 { font-size: 42px; }
@@ -173,6 +199,9 @@ h1, h2, h3 { font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, 
   .section-heading h2 { font-size: 21px; }
   .trust-note { align-items: flex-start; margin-bottom: 38px; }
   .site-footer { width: calc(100% - 32px); flex-direction: column; }
+  .auth-card { padding: 26px 20px; }
+  .role-picker { grid-template-columns: 1fr; }
+  .role-option { justify-content: flex-start; padding-left: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
