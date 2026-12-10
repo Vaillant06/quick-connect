@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
@@ -111,28 +111,59 @@ export default function CoordinatorRequestBoardPage() {
   const [claimError, setClaimError] = useState("");
   const [notice, setNotice] = useState("");
   const [claimingId, setClaimingId] = useState("");
+  const [newRequestCount, setNewRequestCount] = useState(0);
+  const centralRequestsHeading = useRef<HTMLDivElement>(null);
+  const knownRequestIds = useRef<Set<string>>(new Set());
+  const initialLoadComplete = useRef(false);
 
-  const loadRequests = useCallback(async () => {
+  const loadRequests = useCallback(async (silent = false) => {
     if (!token) return;
-    setLoading(true);
-    setError("");
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const [centralRequests, organizationRequests] = await Promise.all([
         apiClient.get<RequestSummary[]>("/organizations/central-requests", token),
         apiClient.get<RequestSummary[]>("/coordinator/requests", token),
       ]);
+      const currentIds = new Set(centralRequests.map((request) => request.id));
+      if (initialLoadComplete.current) {
+        const addedCount = [...currentIds].filter((id) => !knownRequestIds.current.has(id)).length;
+        if (addedCount) setNewRequestCount((count) => count + addedCount);
+      } else {
+        initialLoadComplete.current = true;
+      }
+      knownRequestIds.current = currentIds;
       setAvailable(centralRequests);
       setOwned(organizationRequests);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not load requests. Try again.");
+      if (!silent) setError(reason instanceof Error ? reason.message : "Could not load requests. Try again.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [token]);
 
   useEffect(() => {
     void loadRequests();
   }, [loadRequests]);
+
+  useEffect(() => {
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") void loadRequests(true);
+    };
+    const timer = window.setInterval(refreshIfVisible, 30_000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [loadRequests]);
+
+  function reviewNewRequests() {
+    setNewRequestCount(0);
+    centralRequestsHeading.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   async function claimRequest(requestId: string) {
     if (!token) return;
@@ -182,10 +213,16 @@ export default function CoordinatorRequestBoardPage() {
       )}
       {claimError && <p className="board-alert board-alert-error" role="alert">{claimError}</p>}
       {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
+      {newRequestCount > 0 && (
+        <div className="board-alert board-alert-success new-central-requests-alert" role="status">
+          <span>{newRequestCount} new {newRequestCount === 1 ? "public request is" : "public requests are"} available to claim.</span>
+          <button className="text-button" type="button" onClick={reviewNewRequests}>View requests</button>
+        </div>
+      )}
 
       <section className="board-section" aria-labelledby="central-requests-title">
         <div className="board-section-heading">
-          <div><p className="eyebrow">Shared requests</p><h2 id="central-requests-title">Available to claim</h2></div>
+          <div ref={centralRequestsHeading}><p className="eyebrow">Shared requests</p><h2 id="central-requests-title">Available to claim</h2><p className="central-refresh-note">Updates automatically while this page is open.</p></div>
           <span className="board-count">{available.length}</span>
         </div>
         {loading ? <p className="board-empty" role="status">Loading requests…</p> : available.length === 0 ? (

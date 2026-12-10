@@ -535,3 +535,5 @@ h1, h2, h3 { font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, 
 .volunteer-availability-toggle input:disabled + .availability-switch-track { opacity: .55; }
 .volunteer-availability-toggle:has(input:checked) { border-color: rgba(21, 128, 61, .3); background: #edf7ef; }
 @media (max-width: 560px) { .volunteer-presence-controls { width: 100%; justify-content: flex-start; } }
+.central-refresh-note { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+.new-central-requests-alert { position: sticky; top: 10px; z-index: 2; box-shadow: 0 4px 14px rgba(23, 43, 36, .08); }
