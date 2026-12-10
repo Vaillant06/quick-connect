@@ -2,8 +2,8 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "../auth/ProtectedRoute";
 import AppLayout from "../components/AppLayout";
 import HomePage from "../pages/HomePage";
-import PlaceholderPage from "../pages/PlaceholderPage";
 import RequestPage from "../pages/RequestPage";
+import TrackRequestPage from "../pages/TrackRequestPage";
 import RoleLandingPage from "../pages/RoleLandingPage";
 import SignInPage from "../pages/SignInPage";
 
@@ -19,13 +19,7 @@ export default function App() {
         />
         <Route
           path="track"
-          element={
-            <PlaceholderPage
-              eyebrow="Request updates"
-              title="Track a request"
-              description="Request ID lookup will be added after request intake."
-            />
-          }
+          element={<TrackRequestPage />}
         />
         <Route element={<ProtectedRoute roles={["volunteer"]} />}>
           <Route path="volunteer" element={<RoleLandingPage />} />
