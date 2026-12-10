@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "../auth/ProtectedRoute";
 import AppLayout from "../components/AppLayout";
+import CoordinatorRequestBoardPage from "../pages/CoordinatorRequestBoardPage";
 import HomePage from "../pages/HomePage";
 import RequestPage from "../pages/RequestPage";
 import TrackRequestPage from "../pages/TrackRequestPage";
@@ -25,7 +26,7 @@ export default function App() {
           <Route path="volunteer" element={<RoleLandingPage />} />
         </Route>
         <Route element={<ProtectedRoute roles={["coordinator"]} />}>
-          <Route path="coordinator" element={<RoleLandingPage />} />
+          <Route path="coordinator" element={<CoordinatorRequestBoardPage />} />
         </Route>
         <Route element={<ProtectedRoute roles={["platform_admin"]} />}>
           <Route path="admin" element={<RoleLandingPage />} />

@@ -33,10 +33,18 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (response.status === 401 && token) {
       window.dispatchEvent(new Event("quickconnect:session-expired"));
     }
-    const detail =
-      typeof responseBody === "object" && responseBody !== null && "detail" in responseBody
-        ? String(responseBody.detail)
-        : `Request failed with status ${response.status}`;
+    let detail = `Request failed with status ${response.status}`;
+    if (typeof responseBody === "object" && responseBody !== null && "detail" in responseBody) {
+      const serverDetail = responseBody.detail;
+      if (typeof serverDetail === "string") {
+        detail = serverDetail;
+      } else if (typeof serverDetail === "object" && serverDetail !== null && "message" in serverDetail) {
+        detail = String(serverDetail.message);
+        if ("claimed_by_organization" in serverDetail) {
+          detail += ` (${String(serverDetail.claimed_by_organization)}).`;
+        }
+      }
+    }
     throw new ApiError(detail, response.status);
   }
   return responseBody as T;

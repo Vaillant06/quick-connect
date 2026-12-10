@@ -14,6 +14,7 @@ type LoginResponse = {
 
 type AuthContextValue = {
   account: Account | null;
+  token: string | null;
   isLoading: boolean;
   login: (email: string, password: string, expectedRole: AccountRole) => Promise<Account>;
   logout: () => Promise<void>;
@@ -24,11 +25,13 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [account, setAccount] = useState<Account | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const clearSession = useCallback(() => {
     sessionStorage.removeItem(SESSION_KEY);
     setAccount(null);
+    setToken(null);
   }, []);
 
   const logout = useCallback(async () => {
@@ -56,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(`This account is registered as ${profile.role.replaceAll("_", " ")}.`);
       }
       sessionStorage.setItem(SESSION_KEY, response.access_token);
+      setToken(response.access_token);
       setAccount(profile);
       return profile;
     },
@@ -69,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
       return;
     }
+    setToken(token);
     apiClient
       .get<Account>("/auth/me", token)
       .then((profile) => {
@@ -95,8 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession, navigate]);
 
   const value = useMemo(
-    () => ({ account, isLoading, login, logout }),
-    [account, isLoading, login, logout],
+    () => ({ account, token, isLoading, login, logout }),
+    [account, token, isLoading, login, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
