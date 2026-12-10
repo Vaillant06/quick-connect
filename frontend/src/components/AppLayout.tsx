@@ -1,6 +1,6 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { ROLE_LABELS } from "../auth/types";
+import { ROLE_HOME, ROLE_LABELS } from "../auth/types";
 
 export default function AppLayout() {
   const { account, logout } = useAuth();
@@ -16,6 +16,7 @@ export default function AppLayout() {
           <NavLink to="/track">Track request</NavLink>
           {account ? (
             <>
+              <NavLink to={ROLE_HOME[account.role]}>Dashboard</NavLink>
               <span className="account-label">{ROLE_LABELS[account.role]}</span>
               <button className="nav-sign-in sign-out-button" type="button" onClick={() => void logout()}>
                 Sign out

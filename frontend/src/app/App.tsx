@@ -3,6 +3,7 @@ import ProtectedRoute from "../auth/ProtectedRoute";
 import AppLayout from "../components/AppLayout";
 import CoordinatorRequestBoardPage from "../pages/CoordinatorRequestBoardPage";
 import CoordinatorRequestManagementPage from "../pages/CoordinatorRequestManagementPage";
+import CoordinatorVolunteerManagementPage from "../pages/CoordinatorVolunteerManagementPage";
 import HomePage from "../pages/HomePage";
 import RequestPage from "../pages/RequestPage";
 import TrackRequestPage from "../pages/TrackRequestPage";
@@ -31,6 +32,9 @@ export default function App() {
         </Route>
         <Route element={<ProtectedRoute roles={["coordinator"]} />}>
           <Route path="coordinator/requests" element={<CoordinatorRequestManagementPage />} />
+        </Route>
+        <Route element={<ProtectedRoute roles={["coordinator"]} />}>
+          <Route path="coordinator/volunteers" element={<CoordinatorVolunteerManagementPage />} />
         </Route>
         <Route element={<ProtectedRoute roles={["platform_admin"]} />}>
           <Route path="admin" element={<RoleLandingPage />} />

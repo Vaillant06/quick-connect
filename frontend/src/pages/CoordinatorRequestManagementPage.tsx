@@ -352,6 +352,7 @@ export default function CoordinatorRequestManagementPage() {
         </div>
         <div className="board-header-actions">
           <Link className="button button-secondary" to="/coordinator">Request board</Link>
+          <Link className="button button-secondary" to="/coordinator/volunteers">Manage volunteers</Link>
           <button className="button button-primary" type="button" onClick={() => setShowPhoneForm((open) => !open)}>
             {showPhoneForm ? "Close phone form" : "Record phone request"}
           </button>

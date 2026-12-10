@@ -309,6 +309,39 @@ h1, h2, h3 { font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, 
 .request-action-panel-footer .button { min-height: 38px; padding: 0 13px; font-size: 15px; cursor: pointer; }
 .request-action-panel-footer .button:disabled { cursor: not-allowed; opacity: .58; }
 .management-action-error { margin: 12px 0 0; }
+.volunteer-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.volunteer-form-grid .form-field { margin-bottom: 16px; }
+.volunteer-address-field { grid-column: 1 / -1; }
+.volunteer-form .form-field input, .volunteer-form .form-field textarea { width: 100%; min-height: 45px; border: 1px solid #cad7cf; border-radius: 8px; padding: 10px 11px; color: var(--text); background: white; font: inherit; font-size: 17px; font-weight: 400; }
+.volunteer-form .form-field input[type="date"] { padding-top: 0; padding-bottom: 0; }
+.volunteer-form .form-field input:focus, .volunteer-form .form-field textarea:focus { border-color: var(--primary); outline: 3px solid rgba(21, 128, 61, .14); }
+.volunteer-form .form-field small { color: var(--muted); font-size: 15px; font-weight: 400; line-height: 1.5; }
+.volunteer-skill-picker { margin: 3px 0 18px; }
+.availability-input { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--text); cursor: pointer; font-size: 16px; font-weight: 650; }
+.availability-input input { width: 17px; height: 17px; accent-color: var(--primary); }
+.volunteer-form-actions { display: flex; gap: 9px; }
+.volunteer-form-actions .button { cursor: pointer; }
+.volunteer-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.volunteer-card { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 18px; background: var(--surface); box-shadow: 0 7px 24px rgba(23, 43, 36, .035); }
+.volunteer-card-heading { display: flex; align-items: center; gap: 11px; }
+.volunteer-avatar { flex: 0 0 42px; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; color: var(--primary); background: #eaf5ed; font-family: "Plus Jakarta Sans", sans-serif; font-size: 22px; font-weight: 800; }
+.volunteer-identity { min-width: 0; flex: 1; }
+.volunteer-identity h3 { overflow: hidden; margin: 0 0 3px; font-size: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.volunteer-identity a { display: block; overflow: hidden; color: var(--secondary); font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.availability-badge { flex: 0 0 auto; border-radius: 999px; padding: 5px 9px; font-size: 14px; font-weight: 750; }
+.availability-badge.available { color: var(--status-completed); background: #ecfdf3; }
+.availability-badge.unavailable { color: var(--status-cancelled); background: #f1f5f9; }
+.volunteer-details { display: grid; grid-template-columns: 1fr 1fr; margin: 16px 0 0; border-top: 1px solid var(--line); }
+.volunteer-details > div { min-width: 0; padding: 11px 8px 8px 0; border-bottom: 1px solid var(--line); }
+.volunteer-details > div:nth-child(even) { padding-right: 0; padding-left: 10px; }
+.volunteer-details dt { margin-bottom: 5px; color: var(--muted); font-size: 14px; font-weight: 700; }
+.volunteer-details dd { margin: 0; color: var(--text); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.volunteer-details dd a { color: var(--secondary); }
+.volunteer-details .volunteer-address, .volunteer-details .volunteer-skills { grid-column: 1 / -1; }
+.volunteer-details .volunteer-address:nth-child(even), .volunteer-details .volunteer-skills:nth-child(even) { padding-left: 0; }
+.volunteer-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 13px; }
+.volunteer-card-actions .button { min-height: 38px; padding: 0 12px; font-size: 15px; cursor: pointer; }
+.volunteer-card-actions .text-button:disabled { cursor: wait; opacity: .6; }
 .site-footer { width: min(1160px, calc(100% - 64px)); margin: 0 auto; padding: 21px 0 25px; display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); color: #75847e; font-size: 15px; }
 .site-footer span:first-child { color: var(--ink); font-weight: 750; }
 
@@ -379,6 +412,17 @@ h1, h2, h3 { font-family: "Plus Jakarta Sans", Inter, ui-sans-serif, system-ui, 
   .phone-request-form { padding: 20px 17px; }
   .phone-request-form .form-field-row { grid-template-columns: 1fr; gap: 0; }
   .phone-request-form .request-submit-row { margin: 18px -17px -20px; }
+  .volunteer-form-grid { grid-template-columns: 1fr; gap: 0; }
+  .volunteer-address-field { grid-column: auto; }
+  .volunteer-form-actions { flex-direction: column; width: 100%; }
+  .volunteer-form-actions .button { width: 100%; }
+  .volunteer-list { grid-template-columns: 1fr; }
+  .volunteer-card { padding: 16px 14px; }
+  .volunteer-card-heading { flex-wrap: wrap; }
+  .availability-badge { margin-left: auto; }
+  .volunteer-details { grid-template-columns: 1fr; }
+  .volunteer-details > div, .volunteer-details > div:nth-child(even), .volunteer-details .volunteer-address:nth-child(even), .volunteer-details .volunteer-skills:nth-child(even) { grid-column: auto; padding-right: 0; padding-left: 0; }
+  .volunteer-card-actions { align-items: flex-start; flex-direction: column; }
   .request-action-panel { margin: 0 -15px; padding: 18px 15px; }
   .request-action-panel .form-field-row { grid-template-columns: 1fr; gap: 0; }
   .request-action-panel-footer { flex-direction: column-reverse; }

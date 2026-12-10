@@ -169,6 +169,7 @@ export default function CoordinatorRequestBoardPage() {
           <p>Review shared requests and keep track of your organization’s requests.</p>
         </div>
         <div className="board-header-actions">
+          <Link className="button button-secondary" to="/coordinator/volunteers">Manage volunteers</Link>
           <Link className="button button-primary" to="/coordinator/requests">Manage requests</Link>
           <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
         </div>
