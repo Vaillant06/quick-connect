@@ -5,11 +5,11 @@ import CoordinatorRequestBoardPage from "../pages/CoordinatorRequestBoardPage";
 import CoordinatorRequestManagementPage from "../pages/CoordinatorRequestManagementPage";
 import CoordinatorVolunteerManagementPage from "../pages/CoordinatorVolunteerManagementPage";
 import HomePage from "../pages/HomePage";
+import PlatformAdminPage from "../pages/PlatformAdminPage";
 import RequestPage from "../pages/RequestPage";
 import TrackRequestPage from "../pages/TrackRequestPage";
 import VolunteerAssignmentsPage from "../pages/VolunteerAssignmentsPage";
 import VolunteerNotificationsPage from "../pages/VolunteerNotificationsPage";
-import RoleLandingPage from "../pages/RoleLandingPage";
 import SignInPage from "../pages/SignInPage";
 
 export default function App() {
@@ -42,7 +42,7 @@ export default function App() {
           <Route path="coordinator/volunteers" element={<CoordinatorVolunteerManagementPage />} />
         </Route>
         <Route element={<ProtectedRoute roles={["platform_admin"]} />}>
-          <Route path="admin" element={<RoleLandingPage />} />
+          <Route path="admin" element={<PlatformAdminPage />} />
         </Route>
         <Route
           path="*"

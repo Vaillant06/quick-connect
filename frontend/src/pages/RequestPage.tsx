@@ -1,7 +1,15 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
+import {
+  addPublicRequestToQueue,
+  clearPublicDraft,
+  getPublicRequestQueue,
+  readPublicDraft,
+  removePublicRequestFromQueue,
+  savePublicDraft,
+} from "../offline/queue";
 
 type Skill = { id: string; name: string };
 type RequestResult = {
@@ -11,6 +19,13 @@ type RequestResult = {
   requested_volunteer_count: number;
 };
 type Coordinates = { latitude: number; longitude: number };
+
+function savedCoordinate(): Coordinates | null {
+  const draft = readPublicDraft();
+  return draft?.latitude != null && draft.longitude != null
+    ? { latitude: draft.latitude, longitude: draft.longitude }
+    : null;
+}
 
 const needTypes = [
   ["healthcare", "Healthcare"],
@@ -23,20 +38,74 @@ export default function RequestPage() {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(true);
   const [skillsError, setSkillsError] = useState("");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [volunteerCount, setVolunteerCount] = useState("1");
-  const [needType, setNeedType] = useState("");
-  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
-  const [locationText, setLocationText] = useState("");
-  const [coordinates, setCoordinates] = useState<Coordinates | null>(null);
+  const [title, setTitle] = useState(() => readPublicDraft()?.title ?? "");
+  const [description, setDescription] = useState(() => readPublicDraft()?.description ?? "");
+  const [volunteerCount, setVolunteerCount] = useState(() => String(readPublicDraft()?.requested_volunteer_count ?? 1));
+  const [needType, setNeedType] = useState(() => readPublicDraft()?.need_type ?? "");
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>(() => readPublicDraft()?.suggested_skill_ids ?? []);
+  const [locationText, setLocationText] = useState(() => readPublicDraft()?.location_text ?? "");
+  const [coordinates, setCoordinates] = useState<Coordinates | null>(savedCoordinate);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
-  const [callbackPhone, setCallbackPhone] = useState("");
+  const [callbackPhone, setCallbackPhone] = useState(() => readPublicDraft()?.callback_phone ?? "");
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<RequestResult | null>(null);
   const [copied, setCopied] = useState(false);
+  const [queued, setQueued] = useState(() => getPublicRequestQueue().length > 0);
+  const [online, setOnline] = useState(navigator.onLine);
+  const syncInProgress = useRef(false);
+
+  const syncQueuedRequests = useCallback(async () => {
+    if (!navigator.onLine || syncInProgress.current) return;
+    syncInProgress.current = true;
+    try {
+      for (const item of getPublicRequestQueue()) {
+        try {
+          const submitted = await apiClient.post<RequestResult>("/public/requests", item.payload);
+          removePublicRequestFromQueue(item.id);
+          clearPublicDraft();
+          setQueued(getPublicRequestQueue().length > 0);
+          setResult(submitted);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } catch {
+          break;
+        }
+      }
+    } finally {
+      syncInProgress.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const updateConnection = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine) void syncQueuedRequests();
+    };
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+    if (navigator.onLine) void syncQueuedRequests();
+    return () => {
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
+    };
+  }, [syncQueuedRequests]);
+
+  useEffect(() => {
+    if (result || queued) return;
+    const timeout = window.setTimeout(() => savePublicDraft({
+      title,
+      description,
+      requested_volunteer_count: Number(volunteerCount) || 1,
+      need_type: needType || null,
+      suggested_skill_ids: selectedSkillIds,
+      location_text: locationText || null,
+      latitude: coordinates?.latitude ?? null,
+      longitude: coordinates?.longitude ?? null,
+      callback_phone: callbackPhone || null,
+    }), 350);
+    return () => window.clearTimeout(timeout);
+  }, [title, description, volunteerCount, needType, selectedSkillIds, locationText, coordinates, callbackPhone, result, queued]);
 
   useEffect(() => {
     let active = true;
@@ -110,7 +179,7 @@ export default function RequestPage() {
 
     setSubmitting(true);
     try {
-      const submitted = await apiClient.post<RequestResult>("/public/requests", {
+      const payload = {
         title: title.trim(),
         description: description.trim(),
         requested_volunteer_count: Number(volunteerCount),
@@ -120,10 +189,33 @@ export default function RequestPage() {
         latitude: coordinates?.latitude ?? null,
         longitude: coordinates?.longitude ?? null,
         callback_phone: callbackPhone.trim() || null,
-      });
+      };
+      if (!navigator.onLine) {
+        const saved = addPublicRequestToQueue({ id: crypto.randomUUID(), payload, created_at: Date.now() });
+        if (!saved) throw new Error("This browser could not save the request. Free some device storage and try again.");
+        clearPublicDraft();
+        setQueued(true);
+        return;
+      }
+      const submitted = await apiClient.post<RequestResult>("/public/requests", payload);
+      clearPublicDraft();
       setResult(submitted);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (error) {
+      if (!(error instanceof ApiError)) {
+        const payload = {
+          title: title.trim(), description: description.trim(), requested_volunteer_count: Number(volunteerCount),
+          need_type: needType || null, suggested_skill_ids: selectedSkillIds,
+          location_text: locationText.trim() || null, latitude: coordinates?.latitude ?? null,
+          longitude: coordinates?.longitude ?? null, callback_phone: callbackPhone.trim() || null,
+        };
+        const saved = addPublicRequestToQueue({ id: crypto.randomUUID(), payload, created_at: Date.now() });
+        if (saved) {
+          clearPublicDraft();
+          setQueued(true);
+          return;
+        }
+      }
       setFormError(
         error instanceof ApiError
           ? error.message
@@ -147,6 +239,8 @@ export default function RequestPage() {
 
   function resetForm() {
     setResult(null);
+    setQueued(false);
+    clearPublicDraft();
     setTitle("");
     setDescription("");
     setVolunteerCount("1");
@@ -156,6 +250,19 @@ export default function RequestPage() {
     setCoordinates(null);
     setCallbackPhone("");
     setFormError("");
+  }
+
+  if (queued) {
+    return (
+      <section className="request-result public-facing" aria-labelledby="request-queued-title">
+        <div className="result-check" aria-hidden="true">✓</div>
+        <p className="eyebrow">Saved on this device</p>
+        <h1 id="request-queued-title">Your request is queued</h1>
+        <p className="request-result-copy">It will be sent automatically when a connection is available. You’ll receive a request ID after the server accepts it.</p>
+        <p className="offline-queue-state" role="status">{online ? "Waiting to reconnect to the service…" : "Waiting for an internet connection…"}</p>
+        <p className="field-hint">You can safely close this page. The request stays queued on this device.</p>
+      </section>
+    );
   }
 
   if (result) {
@@ -189,6 +296,7 @@ export default function RequestPage() {
         <p className="eyebrow">Community support</p>
         <h1>Request help</h1>
         <p>Share what is needed and where. A coordinator will review your request before volunteers are contacted.</p>
+        <p className="offline-draft-note" role="status">{online ? "Your draft saves on this device as you type." : "Offline: your draft is saved on this device."}</p>
       </div>
 
       <form className="request-form" onSubmit={(event) => void handleSubmit(event)}>

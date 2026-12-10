@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import {
+  addVolunteerActionToQueue,
+  getVolunteerActionQueue,
+  removeVolunteerActionFromQueue,
+} from "../offline/queue";
+import type { VolunteerAction } from "../offline/queue";
 
 type Assignment = {
   assignment_id: string;
@@ -62,10 +68,12 @@ function requestStatusText(status: string) {
 function AssignmentCard({
   assignment,
   busy,
+  queued,
   onAction,
 }: {
   assignment: Assignment;
   busy: boolean;
+  queued: boolean;
   onAction: (assignment: Assignment, action: "accept" | "start" | "complete") => void;
 }) {
   const canStart = assignment.assignment_status === "accepted"
@@ -115,23 +123,24 @@ function AssignmentCard({
       {assignment.assignment_status === "invited" && (
         <div className="assignment-actions">
           <span>Invitation round {assignment.invitation_round}</span>
-          <button className="button button-primary" type="button" disabled={busy} onClick={() => onAction(assignment, "accept")}>
-            {busy ? "Accepting…" : "Accept invitation"}
+          <button className="button button-primary" type="button" disabled={busy || queued} onClick={() => onAction(assignment, "accept")}>
+            {queued ? "Queued — waiting for connection" : busy ? "Accepting…" : "Accept invitation"}
           </button>
         </div>
       )}
       {assignment.assignment_status === "accepted" && (
         <div className="assignment-actions">
           <span>{canStart ? "You can begin when you are ready." : "Waiting for volunteer responses."}</span>
-          {canStart && <button className="button button-primary" type="button" disabled={busy} onClick={() => onAction(assignment, "start")}>{busy ? "Starting…" : "Start task"}</button>}
+          {canStart && <button className="button button-primary" type="button" disabled={busy || queued} onClick={() => onAction(assignment, "start")}>{queued ? "Queued — waiting for connection" : busy ? "Starting…" : "Start task"}</button>}
         </div>
       )}
       {assignment.assignment_status === "in_progress" && (
         <div className="assignment-actions">
           <span>When the task is done, mark your part complete.</span>
-          <button className="button button-primary" type="button" disabled={busy} onClick={() => onAction(assignment, "complete")}>{busy ? "Saving…" : "Mark completed"}</button>
+          <button className="button button-primary" type="button" disabled={busy || queued} onClick={() => onAction(assignment, "complete")}>{queued ? "Queued — waiting for connection" : busy ? "Saving…" : "Mark completed"}</button>
         </div>
       )}
+      {queued && <p className="offline-action-note" role="status">Your action is saved on this device and will sync when online.</p>}
       {assignment.assignment_status === "cancelled" && <p className="assignment-closed-note">This invitation is closed and no action is needed.</p>}
       {assignment.assignment_status === "completed" && <p className="assignment-closed-note">You marked your assignment complete.</p>}
     </article>
@@ -145,6 +154,9 @@ export default function VolunteerAssignmentsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [actingId, setActingId] = useState("");
+  const [queuedAssignmentIds, setQueuedAssignmentIds] = useState<Set<string>>(new Set());
+  const [online, setOnline] = useState(navigator.onLine);
+  const syncInProgress = useRef(false);
 
   const loadAssignments = useCallback(async () => {
     if (!token) return;
@@ -163,11 +175,77 @@ export default function VolunteerAssignmentsPage() {
     void loadAssignments();
   }, [loadAssignments]);
 
+  useEffect(() => {
+    if (account?.id) {
+      setQueuedAssignmentIds(new Set(getVolunteerActionQueue(account.id).map((item) => item.assignment_id)));
+    }
+  }, [account?.id]);
+
+  const syncQueuedActions = useCallback(async () => {
+    if (!token || !account?.id || !navigator.onLine || syncInProgress.current) return;
+    const queuedActions = getVolunteerActionQueue(account.id);
+    if (!queuedActions.length) return;
+    syncInProgress.current = true;
+    let synced = 0;
+    try {
+      for (const item of queuedActions) {
+        try {
+          await apiClient.post<Assignment>(`/volunteer/assignments/${item.assignment_id}/${item.action}`, undefined, token);
+          synced += 1;
+          removeVolunteerActionFromQueue(account.id, item.assignment_id);
+        } catch (reason) {
+          if (reason instanceof ApiError && reason.status === 409) {
+            removeVolunteerActionFromQueue(account.id, item.assignment_id);
+            setNotice("An offline action could not be applied because the assignment changed. Your assignments were refreshed.");
+            continue;
+          }
+          break;
+        }
+      }
+    } finally {
+      syncInProgress.current = false;
+    }
+    setQueuedAssignmentIds(new Set(getVolunteerActionQueue(account.id).map((item) => item.assignment_id)));
+    if (synced) {
+      setNotice(`${synced} queued ${synced === 1 ? "action was" : "actions were"} synced.`);
+      await loadAssignments();
+    }
+  }, [token, account?.id, loadAssignments]);
+
+  useEffect(() => {
+    const updateConnection = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine) void syncQueuedActions();
+    };
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+    if (navigator.onLine) void syncQueuedActions();
+    return () => {
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
+    };
+  }, [syncQueuedActions]);
+
   async function transition(assignment: Assignment, action: "accept" | "start" | "complete") {
-    if (!token) return;
+    if (!token || !account?.id) return;
     setActingId(assignment.assignment_id);
     setNotice("");
     setError("");
+    if (!navigator.onLine) {
+      const saved = addVolunteerActionToQueue(account.id, {
+        assignment_id: assignment.assignment_id,
+        action: action as VolunteerAction,
+        created_at: Date.now(),
+      });
+      if (saved) {
+        setQueuedAssignmentIds((current) => new Set(current).add(assignment.assignment_id));
+        setNotice(`Your ${action} action for “${assignment.title}” is queued until you reconnect.`);
+      } else {
+        setError("This action is already queued or could not be saved on this device.");
+      }
+      setActingId("");
+      return;
+    }
     try {
       await apiClient.post<Assignment>(`/volunteer/assignments/${assignment.assignment_id}/${action}`, undefined, token);
       const messages = {
@@ -178,6 +256,18 @@ export default function VolunteerAssignmentsPage() {
       setNotice(messages[action]);
       await loadAssignments();
     } catch (reason) {
+      if (!(reason instanceof ApiError)) {
+        const saved = addVolunteerActionToQueue(account.id, {
+          assignment_id: assignment.assignment_id,
+          action: action as VolunteerAction,
+          created_at: Date.now(),
+        });
+        if (saved) {
+          setQueuedAssignmentIds((current) => new Set(current).add(assignment.assignment_id));
+          setNotice(`Your ${action} action for “${assignment.title}” is saved and will sync when online.`);
+          return;
+        }
+      }
       setError(
         reason instanceof ApiError && reason.status === 409
           ? "This assignment changed before the action completed. Your list has been refreshed."
@@ -206,19 +296,20 @@ export default function VolunteerAssignmentsPage() {
       </header>
 
       {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
+      {!online && <p className="offline-draft-note" role="status">Offline — queued actions will sync when the connection returns.</p>}
       {error && <div className="board-alert board-alert-error" role="alert"><span>{error}</span><button className="text-button" type="button" onClick={() => void loadAssignments()}>Refresh</button></div>}
 
       <section className="board-section" aria-labelledby="volunteer-invitations-title">
         <div className="board-section-heading"><div><p className="eyebrow">New invitations</p><h2 id="volunteer-invitations-title">Invitations</h2></div><span className="board-count">{invitations.length}</span></div>
         {loading ? <p className="board-empty" role="status">Loading your invitations…</p> : error && assignments.length === 0 ? <p className="board-empty">Invitations could not be loaded.</p> : invitations.length === 0 ? <p className="board-empty">You have no open invitations right now.</p> : (
-          <div className="assignment-list">{invitations.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} busy={actingId === assignment.assignment_id} onAction={transition} />)}</div>
+          <div className="assignment-list">{invitations.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} busy={actingId === assignment.assignment_id} queued={queuedAssignmentIds.has(assignment.assignment_id)} onAction={transition} />)}</div>
         )}
       </section>
 
       <section className="board-section" aria-labelledby="volunteer-tasks-title">
         <div className="board-section-heading"><div><p className="eyebrow">Accepted work</p><h2 id="volunteer-tasks-title">My tasks</h2></div><span className="board-count">{tasks.length}</span></div>
         {loading ? <p className="board-empty" role="status">Loading your tasks…</p> : error && assignments.length === 0 ? <p className="board-empty">Tasks could not be loaded.</p> : tasks.length === 0 ? <p className="board-empty">You haven’t accepted any tasks yet.</p> : (
-          <div className="assignment-list">{tasks.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} busy={actingId === assignment.assignment_id} onAction={transition} />)}</div>
+          <div className="assignment-list">{tasks.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} busy={actingId === assignment.assignment_id} queued={queuedAssignmentIds.has(assignment.assignment_id)} onAction={transition} />)}</div>
         )}
       </section>
     </div>
