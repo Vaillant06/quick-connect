@@ -329,7 +329,8 @@ export default function VolunteerAssignmentsPage() {
         <div className="volunteer-presence-controls">
           <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
           <label className="availability-input volunteer-availability-toggle">
-            <input type="checkbox" checked={isAvailable ?? false} disabled={isAvailable === null || availabilitySaving || !online} onChange={(event) => void updateAvailability(event.target.checked)} />
+            <input type="checkbox" role="switch" checked={isAvailable ?? false} disabled={isAvailable === null || availabilitySaving || !online} onChange={(event) => void updateAvailability(event.target.checked)} />
+            <span className="availability-switch-track" aria-hidden="true"><span /></span>
             <span>{availabilitySaving ? "Updating…" : isAvailable ? "Available" : "Unavailable"}</span>
           </label>
         </div>
