@@ -7,6 +7,7 @@ import CoordinatorVolunteerManagementPage from "../pages/CoordinatorVolunteerMan
 import HomePage from "../pages/HomePage";
 import RequestPage from "../pages/RequestPage";
 import TrackRequestPage from "../pages/TrackRequestPage";
+import VolunteerAssignmentsPage from "../pages/VolunteerAssignmentsPage";
 import RoleLandingPage from "../pages/RoleLandingPage";
 import SignInPage from "../pages/SignInPage";
 
@@ -25,7 +26,7 @@ export default function App() {
           element={<TrackRequestPage />}
         />
         <Route element={<ProtectedRoute roles={["volunteer"]} />}>
-          <Route path="volunteer" element={<RoleLandingPage />} />
+          <Route path="volunteer" element={<VolunteerAssignmentsPage />} />
         </Route>
         <Route element={<ProtectedRoute roles={["coordinator"]} />}>
           <Route path="coordinator" element={<CoordinatorRequestBoardPage />} />

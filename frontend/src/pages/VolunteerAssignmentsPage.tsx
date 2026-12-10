@@ -1,0 +1,226 @@
+import { useCallback, useEffect, useState } from "react";
+import { ApiError, apiClient } from "../api/client";
+import { useAuth } from "../auth/AuthProvider";
+
+type Assignment = {
+  assignment_id: string;
+  request_id: string;
+  title: string;
+  description: string;
+  need_type: string;
+  urgency: string;
+  requested_volunteer_count: number;
+  required_skills: string[];
+  request_status: string;
+  assignment_status: string;
+  invitation_round: number;
+  invitation_rank: number;
+  location_text: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  callback_phone: string | null;
+};
+
+const NEED_TYPE_LABELS: Record<string, string> = {
+  healthcare: "Healthcare",
+  education: "Education",
+  food: "Food",
+  disaster_relief: "Disaster relief",
+};
+
+const ASSIGNMENT_LABELS: Record<string, string> = {
+  invited: "Invitation",
+  accepted: "Accepted",
+  in_progress: "In progress",
+  completed: "Completed",
+  cancelled: "Invitation closed",
+};
+
+function formatLabel(value: string) {
+  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function assignmentStatusClass(status: string) {
+  if (status === "invited") return "status-new-request";
+  if (status === "accepted") return "status-pending-acceptance";
+  if (status === "in_progress") return "status-in-progress";
+  if (status === "completed") return "status-completed";
+  return "status-cancelled";
+}
+
+function requestStatusText(status: string) {
+  const labels: Record<string, string> = {
+    matched: "Invitations are open",
+    accepted: "Required volunteers have accepted",
+    in_progress: "Task is in progress",
+    completed: "Task is completed",
+    cancelled: "Request cancelled",
+  };
+  return labels[status] ?? formatLabel(status);
+}
+
+function AssignmentCard({
+  assignment,
+  busy,
+  onAction,
+}: {
+  assignment: Assignment;
+  busy: boolean;
+  onAction: (assignment: Assignment, action: "accept" | "start" | "complete") => void;
+}) {
+  const canStart = assignment.assignment_status === "accepted"
+    && ["accepted", "in_progress"].includes(assignment.request_status);
+
+  return (
+    <article className="assignment-card">
+      <div className="assignment-card-topline">
+        <span className={`status-badge ${assignmentStatusClass(assignment.assignment_status)}`}>
+          {ASSIGNMENT_LABELS[assignment.assignment_status] ?? formatLabel(assignment.assignment_status)}
+        </span>
+        {assignment.urgency && (
+          <span className={`status-badge ${assignment.urgency === "high" ? "status-urgent" : "status-pending-acceptance"}`}>
+            {formatLabel(assignment.urgency)} urgency
+          </span>
+        )}
+        <span className="assignment-request-status">{requestStatusText(assignment.request_status)}</span>
+      </div>
+      <h3>{assignment.title}</h3>
+      <p className="assignment-description">{assignment.description}</p>
+      <dl className="assignment-details">
+        <div><dt>Type of help</dt><dd>{NEED_TYPE_LABELS[assignment.need_type] ?? formatLabel(assignment.need_type)}</dd></div>
+        <div><dt>Volunteers needed</dt><dd>{assignment.requested_volunteer_count}</dd></div>
+        <div className="assignment-detail-wide"><dt>Required skills</dt><dd>{assignment.required_skills.length ? assignment.required_skills.join(", ") : "Not listed"}</dd></div>
+        {assignment.assignment_status === "invited" ? (
+          <div className="assignment-detail-wide assignment-private-note">
+            <dt>Location and callback</dt>
+            <dd>Available after you accept the invitation.</dd>
+          </div>
+        ) : (
+          <>
+            {(assignment.location_text || assignment.latitude !== null) && (
+              <div className="assignment-detail-wide"><dt>Location</dt><dd>
+                {assignment.location_text && <span>{assignment.location_text}</span>}
+                {assignment.latitude !== null && assignment.longitude !== null && <span className="board-coordinates">Coordinates: {assignment.latitude}, {assignment.longitude}</span>}
+              </dd></div>
+            )}
+            {assignment.callback_phone && (
+              <div className="assignment-detail-wide"><dt>Callback phone</dt><dd><a href={`tel:${assignment.callback_phone}`}>{assignment.callback_phone}</a></dd></div>
+            )}
+          </>
+        )}
+        {assignment.assignment_status === "accepted" && assignment.request_status === "matched" && (
+          <div className="assignment-detail-wide assignment-private-note"><dt>Next step</dt><dd>Wait until the required number of volunteers have accepted. Then you can start the task.</dd></div>
+        )}
+      </dl>
+      {assignment.assignment_status === "invited" && (
+        <div className="assignment-actions">
+          <span>Invitation round {assignment.invitation_round}</span>
+          <button className="button button-primary" type="button" disabled={busy} onClick={() => onAction(assignment, "accept")}>
+            {busy ? "Accepting…" : "Accept invitation"}
+          </button>
+        </div>
+      )}
+      {assignment.assignment_status === "accepted" && (
+        <div className="assignment-actions">
+          <span>{canStart ? "You can begin when you are ready." : "Waiting for volunteer responses."}</span>
+          {canStart && <button className="button button-primary" type="button" disabled={busy} onClick={() => onAction(assignment, "start")}>{busy ? "Starting…" : "Start task"}</button>}
+        </div>
+      )}
+      {assignment.assignment_status === "in_progress" && (
+        <div className="assignment-actions">
+          <span>When the task is done, mark your part complete.</span>
+          <button className="button button-primary" type="button" disabled={busy} onClick={() => onAction(assignment, "complete")}>{busy ? "Saving…" : "Mark completed"}</button>
+        </div>
+      )}
+      {assignment.assignment_status === "cancelled" && <p className="assignment-closed-note">This invitation is closed and no action is needed.</p>}
+      {assignment.assignment_status === "completed" && <p className="assignment-closed-note">You marked your assignment complete.</p>}
+    </article>
+  );
+}
+
+export default function VolunteerAssignmentsPage() {
+  const { account, token } = useAuth();
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [actingId, setActingId] = useState("");
+
+  const loadAssignments = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setError("");
+    try {
+      setAssignments(await apiClient.get<Assignment[]>("/volunteer/assignments", token));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load your assignments.");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadAssignments();
+  }, [loadAssignments]);
+
+  async function transition(assignment: Assignment, action: "accept" | "start" | "complete") {
+    if (!token) return;
+    setActingId(assignment.assignment_id);
+    setNotice("");
+    setError("");
+    try {
+      await apiClient.post<Assignment>(`/volunteer/assignments/${assignment.assignment_id}/${action}`, undefined, token);
+      const messages = {
+        accept: `You accepted the invitation for “${assignment.title}”.`,
+        start: `You started “${assignment.title}”.`,
+        complete: `You marked your assignment for “${assignment.title}” complete.`,
+      };
+      setNotice(messages[action]);
+      await loadAssignments();
+    } catch (reason) {
+      setError(
+        reason instanceof ApiError && reason.status === 409
+          ? "This assignment changed before the action completed. Your list has been refreshed."
+          : reason instanceof Error
+            ? reason.message
+            : "The assignment could not be updated.",
+      );
+      if (reason instanceof ApiError && reason.status === 409) await loadAssignments();
+    } finally {
+      setActingId("");
+    }
+  }
+
+  const invitations = assignments.filter((assignment) => assignment.assignment_status === "invited");
+  const tasks = assignments.filter((assignment) => assignment.assignment_status !== "invited");
+
+  return (
+    <div className="coordinator-board volunteer-dashboard">
+      <header className="board-heading">
+        <div>
+          <p className="eyebrow">Volunteer workspace</p>
+          <h1>Your assignments</h1>
+          <p>Review invitations and update the progress of tasks you accept.</p>
+        </div>
+        <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
+      </header>
+
+      {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
+      {error && <div className="board-alert board-alert-error" role="alert"><span>{error}</span><button className="text-button" type="button" onClick={() => void loadAssignments()}>Refresh</button></div>}
+
+      <section className="board-section" aria-labelledby="volunteer-invitations-title">
+        <div className="board-section-heading"><div><p className="eyebrow">New invitations</p><h2 id="volunteer-invitations-title">Invitations</h2></div><span className="board-count">{invitations.length}</span></div>
+        {loading ? <p className="board-empty" role="status">Loading your invitations…</p> : error && assignments.length === 0 ? <p className="board-empty">Invitations could not be loaded.</p> : invitations.length === 0 ? <p className="board-empty">You have no open invitations right now.</p> : (
+          <div className="assignment-list">{invitations.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} busy={actingId === assignment.assignment_id} onAction={transition} />)}</div>
+        )}
+      </section>
+
+      <section className="board-section" aria-labelledby="volunteer-tasks-title">
+        <div className="board-section-heading"><div><p className="eyebrow">Accepted work</p><h2 id="volunteer-tasks-title">My tasks</h2></div><span className="board-count">{tasks.length}</span></div>
+        {loading ? <p className="board-empty" role="status">Loading your tasks…</p> : error && assignments.length === 0 ? <p className="board-empty">Tasks could not be loaded.</p> : tasks.length === 0 ? <p className="board-empty">You haven’t accepted any tasks yet.</p> : (
+          <div className="assignment-list">{tasks.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} busy={actingId === assignment.assignment_id} onAction={transition} />)}</div>
+        )}
+      </section>
+    </div>
+  );
+}
