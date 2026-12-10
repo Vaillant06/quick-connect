@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 
@@ -167,7 +168,10 @@ export default function CoordinatorRequestBoardPage() {
           <h1>Request board</h1>
           <p>Review shared requests and keep track of your organization’s requests.</p>
         </div>
-        <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
+        <div className="board-header-actions">
+          <Link className="button button-primary" to="/coordinator/requests">Manage requests</Link>
+          <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
+        </div>
       </header>
 
       {error && (
