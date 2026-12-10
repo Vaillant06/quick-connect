@@ -49,6 +49,14 @@ class VolunteerAssignmentView(BaseModel):
     callback_phone: str | None = None
 
 
+class VolunteerAvailabilityInput(BaseModel):
+    is_available: bool
+
+
+class VolunteerAvailabilityView(BaseModel):
+    is_available: bool
+
+
 def current_volunteer(
     authenticated: Annotated[tuple[UserAccount, UserSession], Depends(current_session)],
 ) -> UserAccount:
@@ -56,6 +64,31 @@ def current_volunteer(
     if account.role != "volunteer":
         raise HTTPException(status_code=403, detail="Volunteer access required")
     return account
+
+
+@router.get("/availability", response_model=VolunteerAvailabilityView)
+def get_my_availability(
+    volunteer: Annotated[UserAccount, Depends(current_volunteer)],
+    db: Annotated[Session, Depends(get_db)],
+) -> VolunteerAvailabilityView:
+    profile = db.get(VolunteerProfile, volunteer.id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Volunteer profile not found")
+    return VolunteerAvailabilityView(is_available=profile.is_available)
+
+
+@router.patch("/availability", response_model=VolunteerAvailabilityView)
+def update_my_availability(
+    payload: VolunteerAvailabilityInput,
+    volunteer: Annotated[UserAccount, Depends(current_volunteer)],
+    db: Annotated[Session, Depends(get_db)],
+) -> VolunteerAvailabilityView:
+    profile = db.get(VolunteerProfile, volunteer.id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Volunteer profile not found")
+    profile.is_available = payload.is_available
+    db.commit()
+    return VolunteerAvailabilityView(is_available=profile.is_available)
 
 
 def create_invitation_batch(

@@ -157,6 +157,8 @@ export default function VolunteerAssignmentsPage() {
   const [queuedAssignmentIds, setQueuedAssignmentIds] = useState<Set<string>>(new Set());
   const [online, setOnline] = useState(navigator.onLine);
   const syncInProgress = useRef(false);
+  const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
+  const [availabilitySaving, setAvailabilitySaving] = useState(false);
 
   const loadAssignments = useCallback(async () => {
     if (!token) return;
@@ -174,6 +176,20 @@ export default function VolunteerAssignmentsPage() {
   useEffect(() => {
     void loadAssignments();
   }, [loadAssignments]);
+
+  const loadAvailability = useCallback(async () => {
+    if (!token) return;
+    try {
+      const availability = await apiClient.get<{ is_available: boolean }>("/volunteer/assignments/availability", token);
+      setIsAvailable(availability.is_available);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load your availability.");
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadAvailability();
+  }, [loadAvailability]);
 
   useEffect(() => {
     if (account?.id) {
@@ -281,6 +297,24 @@ export default function VolunteerAssignmentsPage() {
     }
   }
 
+  async function updateAvailability(value: boolean) {
+    if (!token || availabilitySaving || !navigator.onLine) {
+      if (!navigator.onLine) setError("Reconnect to update your availability.");
+      return;
+    }
+    setAvailabilitySaving(true);
+    setError("");
+    try {
+      const updated = await apiClient.patch<{ is_available: boolean }>("/volunteer/assignments/availability", { is_available: value }, token);
+      setIsAvailable(updated.is_available);
+      setNotice(`You are now ${updated.is_available ? "available" : "unavailable"} for assignments.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Availability could not be updated.");
+    } finally {
+      setAvailabilitySaving(false);
+    }
+  }
+
   const invitations = assignments.filter((assignment) => assignment.assignment_status === "invited");
   const tasks = assignments.filter((assignment) => assignment.assignment_status !== "invited");
 
@@ -292,7 +326,13 @@ export default function VolunteerAssignmentsPage() {
           <h1>Your assignments</h1>
           <p>Review invitations and update the progress of tasks you accept.</p>
         </div>
-        <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
+        <div className="volunteer-presence-controls">
+          <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
+          <label className="availability-input volunteer-availability-toggle">
+            <input type="checkbox" checked={isAvailable ?? false} disabled={isAvailable === null || availabilitySaving || !online} onChange={(event) => void updateAvailability(event.target.checked)} />
+            <span>{availabilitySaving ? "Updating…" : isAvailable ? "Available" : "Unavailable"}</span>
+          </label>
+        </div>
       </header>
 
       {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
