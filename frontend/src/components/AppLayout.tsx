@@ -16,6 +16,7 @@ export default function AppLayout() {
           <NavLink to="/track">Track request</NavLink>
           {account ? (
             <>
+              {account.role === "volunteer" && <NavLink to="/volunteer/notifications">Notifications</NavLink>}
               <NavLink to={ROLE_HOME[account.role]}>Dashboard</NavLink>
               <span className="account-label">{ROLE_LABELS[account.role]}</span>
               <button className="nav-sign-in sign-out-button" type="button" onClick={() => void logout()}>
