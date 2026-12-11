@@ -6,8 +6,10 @@ import CoordinatorNotificationsPage from "../pages/CoordinatorNotificationsPage"
 import CoordinatorRequestManagementPage from "../pages/CoordinatorRequestManagementPage";
 import CoordinatorVolunteerManagementPage from "../pages/CoordinatorVolunteerManagementPage";
 import HomePage from "../pages/HomePage";
+import ForgotPasswordPage from "../pages/ForgotPasswordPage";
 import PlatformAdminPage from "../pages/PlatformAdminPage";
 import RequestPage from "../pages/RequestPage";
+import ResetPasswordPage from "../pages/ResetPasswordPage";
 import TrackRequestPage from "../pages/TrackRequestPage";
 import VolunteerAssignmentsPage from "../pages/VolunteerAssignmentsPage";
 import VolunteerNotificationsPage from "../pages/VolunteerNotificationsPage";
@@ -19,6 +21,8 @@ export default function App() {
       <Route element={<AppLayout />}>
         <Route index element={<HomePage />} />
         <Route path="sign-in" element={<SignInPage />} />
+        <Route path="forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="reset-password" element={<ResetPasswordPage />} />
         <Route
           path="request"
           element={<RequestPage />}

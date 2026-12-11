@@ -76,6 +76,7 @@ export default function SignInPage() {
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
+          {role === "volunteer" && <p className="auth-forgot-link"><Link to="/forgot-password">Forgot password?</Link></p>}
           {error && <p className="auth-error" role="alert">{error}</p>}
           <button className="button button-primary auth-submit" type="submit" disabled={isSubmitting}>
             {isSubmitting ? "Signing in…" : "Sign in"}
