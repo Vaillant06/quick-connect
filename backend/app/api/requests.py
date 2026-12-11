@@ -20,7 +20,7 @@ from app.models import (
     UserAccount,
     VolunteerAssignment,
 )
-from app.services.notification_service import add_volunteer_notification
+from app.services.notification_service import add_public_request_notifications, add_volunteer_notification
 from app.services.retention import audit_and_remove_operational_details
 
 public_router = APIRouter(prefix="/public", tags=["public requests"])
@@ -211,6 +211,8 @@ def save_request(
     db.add_all(
         [RequestSuggestedSkill(request_id=request.id, skill_id=skill.id) for skill in skills]
     )
+    if source == "public":
+        add_public_request_notifications(db, request.id)
     db.commit()
     db.refresh(request)
     return request_view(db, request)

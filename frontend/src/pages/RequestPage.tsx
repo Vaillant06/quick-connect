@@ -1,0 +1,391 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { ApiError, apiClient } from "../api/client";
+import {
+  addPublicRequestToQueue,
+  clearPublicDraft,
+  getPublicRequestQueue,
+  readPublicDraft,
+  removePublicRequestFromQueue,
+  savePublicDraft,
+} from "../offline/queue";
+
+type Skill = { id: string; name: string };
+type RequestResult = {
+  id: string;
+  title: string;
+  status: string;
+  requested_volunteer_count: number;
+};
+type Coordinates = { latitude: number; longitude: number };
+
+function savedCoordinate(): Coordinates | null {
+  const draft = readPublicDraft();
+  return draft?.latitude != null && draft.longitude != null
+    ? { latitude: draft.latitude, longitude: draft.longitude }
+    : null;
+}
+
+const needTypes = [
+  ["healthcare", "Healthcare"],
+  ["education", "Education"],
+  ["food", "Food"],
+  ["disaster_relief", "Disaster relief"],
+] as const;
+
+export default function RequestPage() {
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [skillsLoading, setSkillsLoading] = useState(true);
+  const [skillsError, setSkillsError] = useState("");
+  const [title, setTitle] = useState(() => readPublicDraft()?.title ?? "");
+  const [description, setDescription] = useState(() => readPublicDraft()?.description ?? "");
+  const [volunteerCount, setVolunteerCount] = useState(() => String(readPublicDraft()?.requested_volunteer_count ?? 1));
+  const [needType, setNeedType] = useState(() => readPublicDraft()?.need_type ?? "");
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>(() => readPublicDraft()?.suggested_skill_ids ?? []);
+  const [locationText, setLocationText] = useState(() => readPublicDraft()?.location_text ?? "");
+  const [coordinates, setCoordinates] = useState<Coordinates | null>(savedCoordinate);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [callbackPhone, setCallbackPhone] = useState(() => readPublicDraft()?.callback_phone ?? "");
+  const [formError, setFormError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<RequestResult | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [queued, setQueued] = useState(() => getPublicRequestQueue().length > 0);
+  const [online, setOnline] = useState(navigator.onLine);
+  const syncInProgress = useRef(false);
+
+  const syncQueuedRequests = useCallback(async () => {
+    if (!navigator.onLine || syncInProgress.current) return;
+    syncInProgress.current = true;
+    try {
+      for (const item of getPublicRequestQueue()) {
+        try {
+          const submitted = await apiClient.post<RequestResult>("/public/requests", item.payload);
+          removePublicRequestFromQueue(item.id);
+          clearPublicDraft();
+          setQueued(getPublicRequestQueue().length > 0);
+          setResult(submitted);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } catch {
+          break;
+        }
+      }
+    } finally {
+      syncInProgress.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const updateConnection = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine) void syncQueuedRequests();
+    };
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+    if (navigator.onLine) void syncQueuedRequests();
+    return () => {
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
+    };
+  }, [syncQueuedRequests]);
+
+  useEffect(() => {
+    if (result || queued) return;
+    const timeout = window.setTimeout(() => savePublicDraft({
+      title,
+      description,
+      requested_volunteer_count: Number(volunteerCount) || 1,
+      need_type: needType || null,
+      suggested_skill_ids: selectedSkillIds,
+      location_text: locationText || null,
+      latitude: coordinates?.latitude ?? null,
+      longitude: coordinates?.longitude ?? null,
+      callback_phone: callbackPhone || null,
+    }), 350);
+    return () => window.clearTimeout(timeout);
+  }, [title, description, volunteerCount, needType, selectedSkillIds, locationText, coordinates, callbackPhone, result, queued]);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get<Skill[]>("/public/skills")
+      .then((catalogue) => {
+        if (active) setSkills(catalogue);
+      })
+      .catch(() => {
+        if (active) setSkillsError("Skills could not be loaded. You can still submit without selecting skills.");
+      })
+      .finally(() => {
+        if (active) setSkillsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function toggleSkill(skillId: string) {
+    setSelectedSkillIds((selected) =>
+      selected.includes(skillId)
+        ? selected.filter((id) => id !== skillId)
+        : [...selected, skillId],
+    );
+  }
+
+  function useCurrentLocation() {
+    setLocationError("");
+    if (!navigator.geolocation) {
+      setLocationError("This browser cannot share device location. Enter an address, landmark, or locality instead.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setCoordinates({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
+        setLocationError("");
+        setLocating(false);
+      },
+      (error) => {
+        const reason = error.code === error.PERMISSION_DENIED
+          ? "Location permission was denied."
+          : "Device location is unavailable right now.";
+        setCoordinates(null);
+        setLocationError(`${reason} Enter an address, landmark, or locality instead.`);
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+    );
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError("");
+    if (title.trim().length < 2) {
+      setFormError("Enter a title with at least 2 characters.");
+      return;
+    }
+    if (!description.trim()) {
+      setFormError("Describe the help that is needed.");
+      return;
+    }
+    if (!locationText.trim() && !coordinates) {
+      setFormError("Enter an address, landmark, or locality, or share your device location.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payload = {
+        title: title.trim(),
+        description: description.trim(),
+        requested_volunteer_count: Number(volunteerCount),
+        need_type: needType || null,
+        suggested_skill_ids: selectedSkillIds,
+        location_text: locationText.trim() || null,
+        latitude: coordinates?.latitude ?? null,
+        longitude: coordinates?.longitude ?? null,
+        callback_phone: callbackPhone.trim() || null,
+      };
+      if (!navigator.onLine) {
+        const saved = addPublicRequestToQueue({ id: crypto.randomUUID(), payload, created_at: Date.now() });
+        if (!saved) throw new Error("This browser could not save the request. Free some device storage and try again.");
+        clearPublicDraft();
+        setQueued(true);
+        return;
+      }
+      const submitted = await apiClient.post<RequestResult>("/public/requests", payload);
+      clearPublicDraft();
+      setResult(submitted);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (error) {
+      if (!(error instanceof ApiError)) {
+        const payload = {
+          title: title.trim(), description: description.trim(), requested_volunteer_count: Number(volunteerCount),
+          need_type: needType || null, suggested_skill_ids: selectedSkillIds,
+          location_text: locationText.trim() || null, latitude: coordinates?.latitude ?? null,
+          longitude: coordinates?.longitude ?? null, callback_phone: callbackPhone.trim() || null,
+        };
+        const saved = addPublicRequestToQueue({ id: crypto.randomUUID(), payload, created_at: Date.now() });
+        if (saved) {
+          clearPublicDraft();
+          setQueued(true);
+          return;
+        }
+      }
+      setFormError(
+        error instanceof ApiError
+          ? error.message
+          : "Your request could not be submitted. Check your connection and try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function copyRequestId() {
+    if (!result) return;
+    try {
+      await navigator.clipboard.writeText(result.id);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  function resetForm() {
+    setResult(null);
+    setQueued(false);
+    clearPublicDraft();
+    setTitle("");
+    setDescription("");
+    setVolunteerCount("1");
+    setNeedType("");
+    setSelectedSkillIds([]);
+    setLocationText("");
+    setCoordinates(null);
+    setCallbackPhone("");
+    setFormError("");
+  }
+
+  if (queued) {
+    return (
+      <section className="request-result public-facing" aria-labelledby="request-queued-title">
+        <div className="result-check" aria-hidden="true">✓</div>
+        <p className="eyebrow">Saved on this device</p>
+        <h1 id="request-queued-title">Your request is queued</h1>
+        <p className="request-result-copy">It will be sent automatically when a connection is available. You’ll receive a request ID after the server accepts it.</p>
+        <p className="offline-queue-state" role="status">{online ? "Waiting to reconnect to the service…" : "Waiting for an internet connection…"}</p>
+        <p className="field-hint">You can safely close this page. The request stays queued on this device.</p>
+      </section>
+    );
+  }
+
+  if (result) {
+    return (
+      <section className="request-result public-facing" aria-labelledby="request-result-title">
+        <div className="result-check" aria-hidden="true">✓</div>
+        <p className="eyebrow">Request received</p>
+        <h1 id="request-result-title">Your request is in the review queue</h1>
+        <p className="request-result-copy">
+          A coordinator will review the details. Keep this request ID to check its progress.
+        </p>
+        <div className="request-id-card">
+          <span>Request ID</span>
+          <strong>{result.id}</strong>
+          <button className="button button-secondary copy-button" type="button" onClick={() => void copyRequestId()}>
+            {copied ? "Copied" : "Copy ID"}
+          </button>
+        </div>
+        <span className="status-badge status-new-request">Pending review</span>
+        <div className="result-actions">
+          <Link className="button button-primary" to={`/track?id=${result.id}`}>Track this request</Link>
+          <button className="button button-secondary" type="button" onClick={resetForm}>Submit another request</button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div className="request-page public-facing">
+      <div className="request-heading">
+        <p className="eyebrow">Community support</p>
+        <h1>Request help</h1>
+        <p>Share what is needed and where. A coordinator will review your request before volunteers are contacted.</p>
+        <p className="offline-draft-note" role="status">{online ? "Your draft saves on this device as you type." : "Offline: your draft is saved on this device."}</p>
+      </div>
+
+      <form className="request-form" onSubmit={(event) => void handleSubmit(event)}>
+        <section className="form-section" aria-labelledby="need-section-title">
+          <div className="form-section-heading">
+            <span className="form-step">1</span>
+            <div><h2 id="need-section-title">What help is needed?</h2><p>Give the request a clear title and explain the situation.</p></div>
+          </div>
+          <label className="form-field">
+            <span>Title <b aria-hidden="true">*</b></span>
+            <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={160} minLength={2} required placeholder="For example, meals needed for a family" />
+          </label>
+          <label className="form-field">
+            <span>Description <b aria-hidden="true">*</b></span>
+            <textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={10000} required rows={5} placeholder="Describe the situation and what volunteers may need to know." />
+          </label>
+          <div className="form-field-row">
+            <label className="form-field">
+              <span>Number of volunteers <b aria-hidden="true">*</b></span>
+              <input type="number" min={1} max={1000} required value={volunteerCount} onChange={(event) => setVolunteerCount(event.target.value)} />
+            </label>
+            <label className="form-field">
+              <span>Type of help <small>(optional)</small></span>
+              <select value={needType} onChange={(event) => setNeedType(event.target.value)}>
+                <option value="">Not sure / let coordinator decide</option>
+                {needTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          </div>
+          <fieldset className="skill-picker">
+            <legend>Skills that may help <small>(optional)</small></legend>
+            {skillsLoading ? (
+              <p className="field-hint" role="status">Loading skill options…</p>
+            ) : skills.length > 0 ? (
+              <div className="skill-options">
+                {skills.map((skill) => (
+                  <label className={selectedSkillIds.includes(skill.id) ? "skill-option selected" : "skill-option"} key={skill.id}>
+                    <input type="checkbox" checked={selectedSkillIds.includes(skill.id)} onChange={() => toggleSkill(skill.id)} />
+                    <span>{skill.name}</span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="field-hint">No skill options are currently available.</p>
+            )}
+            {skillsError && <p className="field-hint field-warning" role="status">{skillsError}</p>}
+            <p className="field-hint">These are suggestions. The coordinator will verify the skills needed.</p>
+          </fieldset>
+        </section>
+
+        <section className="form-section" aria-labelledby="location-section-title">
+          <div className="form-section-heading">
+            <span className="form-step">2</span>
+            <div><h2 id="location-section-title">Where is help needed?</h2><p>Enter a location volunteers can recognize, or share your device location.</p></div>
+          </div>
+          <label className="form-field">
+            <span>Address, landmark, or locality {!coordinates && <b aria-hidden="true">*</b>}</span>
+            <textarea value={locationText} onChange={(event) => setLocationText(event.target.value)} maxLength={2000} required={!coordinates} rows={3} placeholder="Address, nearby landmark, or at least the locality" />
+          </label>
+          <div className="location-controls">
+            <button className="button button-secondary" type="button" onClick={useCurrentLocation} disabled={locating}>
+              {locating ? "Getting location…" : coordinates ? "Refresh device location" : "Use my device location"}
+            </button>
+            {coordinates && <button className="text-button" type="button" onClick={() => setCoordinates(null)}>Remove device location</button>}
+          </div>
+          {coordinates && <p className="location-success" role="status">Device location added. You can also keep the typed address or locality.</p>}
+          {locationError && <p className="field-warning" role="alert">{locationError}</p>}
+          <p className="privacy-note">Your exact location and callback number are shared with the organization and assigned volunteers while the request is active.</p>
+        </section>
+
+        <section className="form-section" aria-labelledby="contact-section-title">
+          <div className="form-section-heading">
+            <span className="form-step">3</span>
+            <div><h2 id="contact-section-title">How can we reach you?</h2><p>You can leave this blank if you do not want a callback.</p></div>
+          </div>
+          <label className="form-field">
+            <span>Callback phone <small>(optional)</small></span>
+            <input type="tel" autoComplete="tel" maxLength={32} value={callbackPhone} onChange={(event) => setCallbackPhone(event.target.value)} placeholder="Phone number" />
+          </label>
+        </section>
+
+        {formError && <p className="form-submit-error" role="alert">{formError}</p>}
+        <div className="request-submit-row">
+          <p><b>*</b> Required fields</p>
+          <button className="button button-primary" type="submit" disabled={submitting}>
+            {submitting ? "Submitting request…" : "Submit request"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

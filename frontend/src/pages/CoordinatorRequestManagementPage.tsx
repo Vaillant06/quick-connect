@@ -1,0 +1,415 @@
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { apiClient } from "../api/client";
+import { useAuth } from "../auth/AuthProvider";
+
+type Skill = { id: string; name: string };
+type CoordinatorRequest = {
+  id: string;
+  title: string;
+  description: string;
+  requested_volunteer_count: number;
+  need_type: string | null;
+  suggested_skill_ids: string[];
+  suggested_skill_names: string[];
+  required_skill_ids: string[];
+  required_skill_names: string[];
+  urgency: string | null;
+  status: string;
+  location_text: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  callback_phone: string | null;
+  created_at: string;
+  rejection_reason: string | null;
+  cancellation_reason: string | null;
+};
+type NeedType = "healthcare" | "education" | "food" | "disaster_relief";
+type ActionState = { requestId: string; kind: "verify" | "reject" | "cancel" } | null;
+
+const NEED_TYPES: Array<[NeedType, string]> = [
+  ["healthcare", "Healthcare"],
+  ["education", "Education"],
+  ["food", "Food"],
+  ["disaster_relief", "Disaster relief"],
+];
+const URGENCIES = ["low", "medium", "high"] as const;
+const OPEN_STATUSES = new Set(["pending", "ready_for_matching", "matched", "accepted", "in_progress"]);
+const STATUS_LABELS: Record<string, string> = {
+  pending: "Pending review",
+  ready_for_matching: "Verified",
+  matched: "Volunteers being contacted",
+  accepted: "Volunteers confirmed",
+  in_progress: "In progress",
+  completed: "Completed",
+  rejected: "Rejected",
+  cancelled: "Cancelled",
+};
+
+function formatLabel(value: string) {
+  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function statusClass(status: string) {
+  if (status === "pending") return "status-new-request";
+  if (["ready_for_matching", "matched", "accepted"].includes(status)) return "status-pending-acceptance";
+  if (status === "in_progress") return "status-in-progress";
+  if (status === "completed") return "status-completed";
+  return "status-cancelled";
+}
+
+function CoordinatorRequestCard({
+  request,
+  skills,
+  action,
+  onAction,
+  onCloseAction,
+  onNeedTypeChange,
+  onUrgencyChange,
+  onToggleSkill,
+  onReasonChange,
+  onSubmitAction,
+  selectedNeedType,
+  selectedUrgency,
+  selectedRequiredSkillIds,
+  actionReason,
+  busy,
+  error,
+}: {
+  request: CoordinatorRequest;
+  skills: Skill[];
+  action: ActionState;
+  onAction: (kind: "verify" | "reject" | "cancel", request: CoordinatorRequest) => void;
+  onCloseAction: () => void;
+  onNeedTypeChange: (value: NeedType) => void;
+  onUrgencyChange: (value: "low" | "medium" | "high") => void;
+  onToggleSkill: (skillId: string) => void;
+  onReasonChange: (value: string) => void;
+  onSubmitAction: (request: CoordinatorRequest) => void;
+  selectedNeedType: NeedType;
+  selectedUrgency: "low" | "medium" | "high";
+  selectedRequiredSkillIds: string[];
+  actionReason: string;
+  busy: boolean;
+  error: string;
+}) {
+  const isPending = request.status === "pending";
+  const isOpen = OPEN_STATUSES.has(request.status);
+  const activeAction = action?.requestId === request.id ? action.kind : null;
+  const skillNames = request.required_skill_names.length
+    ? request.required_skill_names
+    : request.suggested_skill_names;
+
+  return (
+    <article className="coordinator-request-card management-request-card">
+      <div className="coordinator-request-topline">
+        <span className={`status-badge ${statusClass(request.status)}`}>
+          {STATUS_LABELS[request.status] ?? formatLabel(request.status)}
+        </span>
+        {request.urgency && (
+          <span className={`status-badge ${request.urgency === "high" ? "status-urgent" : "status-pending-acceptance"}`}>
+            {formatLabel(request.urgency)} urgency
+          </span>
+        )}
+        <time dateTime={request.created_at}>{new Date(request.created_at).toLocaleString()}</time>
+      </div>
+      <h3>{request.title}</h3>
+      <p className="coordinator-request-description">{request.description}</p>
+      <dl className="coordinator-request-details">
+        <div><dt>Type of help</dt><dd>{request.need_type ? formatLabel(request.need_type) : "Not set"}</dd></div>
+        <div><dt>Volunteers needed</dt><dd>{request.requested_volunteer_count}</dd></div>
+        <div className="board-detail-wide"><dt>Location</dt><dd>
+          {request.location_text && <span>{request.location_text}</span>}
+          {request.latitude !== null && request.longitude !== null && <span className="board-coordinates">Coordinates: {request.latitude}, {request.longitude}</span>}
+          {!request.location_text && request.latitude === null && <span>Location details unavailable</span>}
+        </dd></div>
+        <div className="board-detail-wide"><dt>{request.required_skill_names.length ? "Required skills" : "Suggested skills"}</dt><dd>
+          {skillNames.length ? skillNames.join(", ") : "None selected"}
+        </dd></div>
+        <div className="board-detail-wide"><dt>Callback phone</dt><dd>
+          {request.callback_phone ? <a href={`tel:${request.callback_phone}`}>{request.callback_phone}</a> : "Not provided"}
+        </dd></div>
+      </dl>
+
+      {request.rejection_reason && <p className="recorded-reason"><strong>Rejection reason:</strong> {request.rejection_reason}</p>}
+      {request.cancellation_reason && <p className="recorded-reason"><strong>Cancellation reason:</strong> {request.cancellation_reason}</p>}
+
+      <div className="management-actions">
+        {isPending && <button className="button button-primary" type="button" onClick={() => onAction("verify", request)}>Verify request</button>}
+        {isPending && <button className="button button-secondary" type="button" onClick={() => onAction("reject", request)}>Reject</button>}
+        {isOpen && <button className="text-button cancel-request-action" type="button" onClick={() => onAction("cancel", request)}>Cancel request</button>}
+        {request.status === "ready_for_matching" && <span className="verified-note">Verified. Volunteer matching will be available in a later step.</span>}
+      </div>
+
+      {activeAction && (
+        <div className="request-action-panel">
+          {activeAction === "verify" ? (
+            <>
+              <h4>Verify request</h4>
+              <p>Choose the need type, urgency, and skills required for this request.</p>
+              <div className="form-field-row">
+                <label className="form-field">
+                  <span>Need type</span>
+                  <select value={selectedNeedType} onChange={(event) => onNeedTypeChange(event.target.value as NeedType)}>
+                    {NEED_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Urgency</span>
+                  <select value={selectedUrgency} onChange={(event) => onUrgencyChange(event.target.value as "low" | "medium" | "high")}>
+                    {URGENCIES.map((value) => <option key={value} value={value}>{formatLabel(value)}</option>)}
+                  </select>
+                </label>
+              </div>
+              <fieldset className="skill-picker">
+                <legend>Required volunteer skills <small>(select at least one)</small></legend>
+                {skills.length === 0 ? <p className="field-hint">No active skills are available. Add skills to the catalogue before verifying.</p> : (
+                  <div className="skill-options">
+                    {skills.map((skill) => (
+                      <label className={selectedRequiredSkillIds.includes(skill.id) ? "skill-option selected" : "skill-option"} key={skill.id}>
+                        <input type="checkbox" checked={selectedRequiredSkillIds.includes(skill.id)} onChange={() => onToggleSkill(skill.id)} />
+                        <span>{skill.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+            </>
+          ) : (
+            <>
+              <h4>{activeAction === "reject" ? "Reject request" : "Cancel request"}</h4>
+              <p>{activeAction === "reject" ? "Enter why this request is invalid or cannot be handled." : "Cancellation closes the request and removes its location and callback details after recording an audit event."}</p>
+              <label className="form-field">
+                <span>{activeAction === "reject" ? "Rejection reason" : "Cancellation reason"}</span>
+                <textarea rows={3} minLength={3} maxLength={1000} required value={actionReason} onChange={(event) => onReasonChange(event.target.value)} placeholder="Enter the reason" />
+              </label>
+            </>
+          )}
+          {error && <p className="form-submit-error management-action-error" role="alert">{error}</p>}
+          <div className="request-action-panel-footer">
+            <button className="button button-secondary" type="button" onClick={onCloseAction} disabled={busy}>Close</button>
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={busy || (activeAction === "verify" && selectedRequiredSkillIds.length === 0) || (activeAction !== "verify" && actionReason.trim().length < 3)}
+              onClick={() => onSubmitAction(request)}
+            >
+              {busy ? "Saving…" : activeAction === "verify" ? "Confirm verification" : activeAction === "reject" ? "Confirm rejection" : "Confirm cancellation"}
+            </button>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+export default function CoordinatorRequestManagementPage() {
+  const { token } = useAuth();
+  const [requests, setRequests] = useState<CoordinatorRequest[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [action, setAction] = useState<ActionState>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [selectedNeedType, setSelectedNeedType] = useState<NeedType>("healthcare");
+  const [selectedUrgency, setSelectedUrgency] = useState<"low" | "medium" | "high">("medium");
+  const [selectedRequiredSkillIds, setSelectedRequiredSkillIds] = useState<string[]>([]);
+  const [actionReason, setActionReason] = useState("");
+  const [showPhoneForm, setShowPhoneForm] = useState(false);
+  const [phoneSubmitting, setPhoneSubmitting] = useState(false);
+  const [phoneError, setPhoneError] = useState("");
+  const [phoneTitle, setPhoneTitle] = useState("");
+  const [phoneDescription, setPhoneDescription] = useState("");
+  const [phoneCount, setPhoneCount] = useState("1");
+  const [phoneNeedType, setPhoneNeedType] = useState("");
+  const [phoneSkillIds, setPhoneSkillIds] = useState<string[]>([]);
+  const [phoneLocation, setPhoneLocation] = useState("");
+  const [phoneCallback, setPhoneCallback] = useState("");
+
+  const loadData = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [requestList, skillList] = await Promise.all([
+        apiClient.get<CoordinatorRequest[]>("/coordinator/requests", token),
+        apiClient.get<Skill[]>("/coordinator/skills", token),
+      ]);
+      setRequests(requestList);
+      setSkills(skillList);
+    } catch (reason) {
+      setLoadError(reason instanceof Error ? reason.message : "Could not load coordinator data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  function openAction(kind: "verify" | "reject" | "cancel", request: CoordinatorRequest) {
+    if (action?.requestId === request.id && action.kind === kind) {
+      setAction(null);
+      setActionReason("");
+      setActionError("");
+      return;
+    }
+    setAction({ requestId: request.id, kind });
+    setActionReason("");
+    setActionError("");
+    setSelectedNeedType((request.need_type as NeedType | null) ?? "healthcare");
+    setSelectedUrgency((request.urgency as "low" | "medium" | "high" | null) ?? "medium");
+    setSelectedRequiredSkillIds(request.required_skill_ids.length ? [...request.required_skill_ids] : [...request.suggested_skill_ids]);
+  }
+
+  function toggleRequiredSkill(skillId: string) {
+    setSelectedRequiredSkillIds((current) => current.includes(skillId)
+      ? current.filter((id) => id !== skillId)
+      : [...current, skillId]);
+  }
+
+  async function submitAction(request: CoordinatorRequest) {
+    if (!token || !action) return;
+    setActionBusy(true);
+    setActionError("");
+    setNotice("");
+    try {
+      if (action.kind === "verify") {
+        await apiClient.post(`/coordinator/requests/${request.id}/verify`, {
+          need_type: selectedNeedType,
+          urgency: selectedUrgency,
+          required_skill_ids: selectedRequiredSkillIds,
+        }, token);
+        setNotice("Request verified. It is ready for the next step.");
+      } else if (action.kind === "reject") {
+        await apiClient.post(`/coordinator/requests/${request.id}/reject`, { reason: actionReason.trim() }, token);
+        setNotice("Request rejected and its private details removed.");
+      } else {
+        await apiClient.post(`/coordinator/requests/${request.id}/cancel`, { reason: actionReason.trim() }, token);
+        setNotice("Request cancelled and its private details removed.");
+      }
+      setAction(null);
+      setActionReason("");
+      await loadData();
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : "The request could not be updated.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  function togglePhoneSkill(skillId: string) {
+    setPhoneSkillIds((current) => current.includes(skillId)
+      ? current.filter((id) => id !== skillId)
+      : [...current, skillId]);
+  }
+
+  async function createPhoneRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token) return;
+    setPhoneError("");
+    setPhoneSubmitting(true);
+    try {
+      await apiClient.post<CoordinatorRequest>("/coordinator/requests", {
+        title: phoneTitle.trim(),
+        description: phoneDescription.trim(),
+        requested_volunteer_count: Number(phoneCount),
+        need_type: phoneNeedType || null,
+        suggested_skill_ids: phoneSkillIds,
+        location_text: phoneLocation.trim(),
+        callback_phone: phoneCallback.trim() || null,
+        latitude: null,
+        longitude: null,
+      }, token);
+      setPhoneTitle("");
+      setPhoneDescription("");
+      setPhoneCount("1");
+      setPhoneNeedType("");
+      setPhoneSkillIds([]);
+      setPhoneLocation("");
+      setPhoneCallback("");
+      setShowPhoneForm(false);
+      setNotice("Phone request recorded as pending review.");
+      await loadData();
+    } catch (reason) {
+      setPhoneError(reason instanceof Error ? reason.message : "The phone request could not be saved.");
+    } finally {
+      setPhoneSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="coordinator-board coordinator-management">
+      <header className="board-heading">
+        <div>
+          <p className="eyebrow">Coordinator workspace</p>
+          <h1>Manage requests</h1>
+          <p>Record phone requests, review new requests, and update their status.</p>
+        </div>
+        <div className="board-header-actions">
+          <Link className="button button-secondary" to="/coordinator">Request board</Link>
+          <Link className="button button-secondary" to="/coordinator/volunteers">Manage volunteers</Link>
+          <button className="button button-primary" type="button" onClick={() => setShowPhoneForm((open) => !open)}>
+            {showPhoneForm ? "Close phone form" : "Record phone request"}
+          </button>
+        </div>
+      </header>
+
+      {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
+      {loadError && <div className="board-alert board-alert-error" role="alert"><span>{loadError}</span><button className="text-button" type="button" onClick={() => void loadData()}>Try again</button></div>}
+
+      {showPhoneForm && (
+        <form className="phone-request-form" onSubmit={(event) => void createPhoneRequest(event)}>
+          <div className="form-section-heading">
+            <span className="form-step">☎</span>
+            <div><h2>Record a request by phone</h2><p>Enter the information provided by the caller. It will start as pending review.</p></div>
+          </div>
+          <label className="form-field"><span>Title <b>*</b></span><input required minLength={2} maxLength={160} value={phoneTitle} onChange={(event) => setPhoneTitle(event.target.value)} /></label>
+          <label className="form-field"><span>Description <b>*</b></span><textarea required rows={4} maxLength={10000} value={phoneDescription} onChange={(event) => setPhoneDescription(event.target.value)} /></label>
+          <div className="form-field-row">
+            <label className="form-field"><span>Volunteers needed <b>*</b></span><input type="number" required min={1} max={1000} value={phoneCount} onChange={(event) => setPhoneCount(event.target.value)} /></label>
+            <label className="form-field"><span>Type of help <small>(optional)</small></span><select value={phoneNeedType} onChange={(event) => setPhoneNeedType(event.target.value)}><option value="">Not set</option>{NEED_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          </div>
+          <label className="form-field"><span>Address, landmark, or locality <b>*</b></span><textarea required rows={2} maxLength={2000} value={phoneLocation} onChange={(event) => setPhoneLocation(event.target.value)} placeholder="Enter the location provided by the caller" /></label>
+          <label className="form-field"><span>Callback phone <small>(optional)</small></span><input type="tel" maxLength={32} value={phoneCallback} onChange={(event) => setPhoneCallback(event.target.value)} /></label>
+          <fieldset className="skill-picker"><legend>Suggested skills <small>(optional)</small></legend><div className="skill-options">{skills.map((skill) => <label className={phoneSkillIds.includes(skill.id) ? "skill-option selected" : "skill-option"} key={skill.id}><input type="checkbox" checked={phoneSkillIds.includes(skill.id)} onChange={() => togglePhoneSkill(skill.id)} /><span>{skill.name}</span></label>)}</div></fieldset>
+          {phoneError && <p className="form-submit-error management-action-error" role="alert">{phoneError}</p>}
+          <div className="request-submit-row"><p>Required fields are marked with <b>*</b>.</p><button className="button button-primary" type="submit" disabled={phoneSubmitting}>{phoneSubmitting ? "Saving…" : "Save phone request"}</button></div>
+        </form>
+      )}
+
+      <section className="board-section" aria-labelledby="coordinator-requests-title">
+        <div className="board-section-heading"><div><p className="eyebrow">Organization requests</p><h2 id="coordinator-requests-title">Review and manage</h2></div><span className="board-count">{requests.length}</span></div>
+        {loading ? <p className="board-empty" role="status">Loading organization requests…</p> : loadError ? <p className="board-empty">Requests could not be loaded.</p> : requests.length === 0 ? <p className="board-empty">No requests have been claimed or recorded by your organization yet.</p> : (
+          <div className="coordinator-request-list">
+            {requests.map((request) => (
+              <CoordinatorRequestCard
+                key={request.id}
+                request={request}
+                skills={skills}
+                action={action}
+                onAction={openAction}
+                onCloseAction={() => { setAction(null); setActionReason(""); setActionError(""); }}
+                onNeedTypeChange={setSelectedNeedType}
+                onUrgencyChange={setSelectedUrgency}
+                onToggleSkill={toggleRequiredSkill}
+                onReasonChange={setActionReason}
+                onSubmitAction={submitAction}
+                selectedNeedType={selectedNeedType}
+                selectedUrgency={selectedUrgency}
+                selectedRequiredSkillIds={selectedRequiredSkillIds}
+                actionReason={actionReason}
+                busy={actionBusy && action?.requestId === request.id}
+                error={action?.requestId === request.id ? actionError : ""}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

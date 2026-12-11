@@ -24,6 +24,7 @@ class OrganizationView(BaseModel):
     name: str
     is_active: bool
     phone_numbers: list[str]
+    has_coordinator: bool
 
 
 class OrganizationPhoneNumbersInput(BaseModel):
@@ -74,6 +75,16 @@ def organization_view(db: Session, organization: Organization) -> OrganizationVi
         name=organization.name,
         is_active=organization.is_active,
         phone_numbers=list(numbers),
+        has_coordinator=bool(
+            db.scalar(
+                select(UserAccount.id)
+                .where(
+                    UserAccount.organization_id == organization.id,
+                    UserAccount.role == "coordinator",
+                )
+                .limit(1)
+            )
+        ),
     )
 
 
@@ -156,6 +167,13 @@ def create_coordinator(
     organization = db.get(Organization, organization_id)
     if organization is None or not organization.is_active:
         raise HTTPException(status_code=404, detail="Active organization not found")
+    if db.scalar(
+        select(UserAccount.id).where(
+            UserAccount.organization_id == organization.id,
+            UserAccount.role == "coordinator",
+        )
+    ):
+        raise HTTPException(status_code=409, detail="This organization already has a coordinator")
 
     email = payload.email.strip().lower()
     if "@" not in email:
