@@ -83,10 +83,44 @@ def update_my_availability(
     volunteer: Annotated[UserAccount, Depends(current_volunteer)],
     db: Annotated[Session, Depends(get_db)],
 ) -> VolunteerAvailabilityView:
+    from app.services.matching_service import auto_advance_matching
+
     profile = db.get(VolunteerProfile, volunteer.id)
     if profile is None:
         raise HTTPException(status_code=404, detail="Volunteer profile not found")
     profile.is_available = payload.is_available
+
+    if not payload.is_available:
+        open_invites = list(
+            db.scalars(
+                select(VolunteerAssignment)
+                .where(
+                    VolunteerAssignment.volunteer_user_account_id == volunteer.id,
+                    VolunteerAssignment.status == "invited",
+                )
+                .with_for_update()
+            )
+        )
+        affected_request_ids = [invite.request_id for invite in open_invites]
+        for invite in open_invites:
+            invite.status = "cancelled"
+            add_volunteer_notification(
+                db,
+                volunteer.id,
+                invite.request_id,
+                "not_selected",
+                invite.invitation_round,
+            )
+        db.flush()
+        for request_id in affected_request_ids:
+            req = db.scalar(
+                select(AssistanceRequest)
+                .where(AssistanceRequest.id == request_id)
+                .with_for_update()
+            )
+            if req is not None:
+                auto_advance_matching(db, req)
+
     db.commit()
     return VolunteerAvailabilityView(is_available=profile.is_available)
 
@@ -368,6 +402,35 @@ def accept_assignment(
     db: Annotated[Session, Depends(get_db)],
 ) -> VolunteerAssignmentView:
     return _transition_assignment(assignment_id, volunteer, db, "invited", "accepted")
+
+
+@router.post("/{assignment_id}/decline", response_model=VolunteerAssignmentView)
+def decline_assignment(
+    assignment_id: UUID,
+    volunteer: Annotated[UserAccount, Depends(current_volunteer)],
+    db: Annotated[Session, Depends(get_db)],
+) -> VolunteerAssignmentView:
+    from app.services.matching_service import auto_advance_matching
+
+    assignment = _assignment_for_volunteer(db, volunteer, assignment_id)
+    request = _request_for_assignment(db, volunteer, assignment, lock=True)
+    assignment = _assignment_for_volunteer(db, volunteer, assignment_id, lock=True)
+    if assignment.status != "invited":
+        raise HTTPException(
+            status_code=409,
+            detail="Only open invitations can be declined",
+        )
+    if request.status in ("completed", "rejected", "cancelled"):
+        raise HTTPException(status_code=409, detail="This request is already closed")
+
+    assignment.status = "declined"
+    db.flush()
+    _refresh_request_status(db, request)
+    auto_advance_matching(db, request)
+    result = _assignment_view(db, request, assignment)
+    db.commit()
+    db.refresh(assignment)
+    return result
 
 
 @router.post("/{assignment_id}/start", response_model=VolunteerAssignmentView)

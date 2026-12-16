@@ -87,6 +87,18 @@ class CancelRequestInput(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
 
 
+class UpdateRequestLocationInput(BaseModel):
+    location_text: str | None = Field(default=None, max_length=2000)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def check_location(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Latitude and longitude must be provided together")
+        return self
+
+
 class CoordinatorRequestView(RequestView):
     claim_state: str
     required_skill_ids: list[UUID]
@@ -289,6 +301,59 @@ def verify_request(
     db.add_all(
         [RequestRequiredSkill(request_id=request.id, skill_id=skill.id) for skill in skills]
     )
+    db.commit()
+    db.refresh(request)
+    return coordinator_request_view(db, request)
+
+
+@coordinator_router.patch(
+    "/requests/{request_id}/location", response_model=CoordinatorRequestView
+)
+def update_request_location(
+    request_id: UUID,
+    payload: UpdateRequestLocationInput,
+    coordinator: Annotated[UserAccount, Depends(current_coordinator)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CoordinatorRequestView:
+    """Allow the owning organization's coordinator to confirm or adjust the request pin."""
+    request = db.scalar(
+        select(AssistanceRequest)
+        .where(
+            AssistanceRequest.id == request_id,
+            AssistanceRequest.organization_id == coordinator.organization_id,
+        )
+        .with_for_update()
+    )
+    if request is None:
+        raise HTTPException(status_code=404, detail="Request not found in your organization")
+    if request.status in ("completed", "rejected", "cancelled"):
+        raise HTTPException(status_code=409, detail="Closed requests cannot be updated")
+
+    private_details = db.get(RequestPrivateDetails, request.id)
+    if private_details is None:
+        raise HTTPException(status_code=404, detail="Request location details unavailable")
+
+    changes = payload.model_dump(exclude_unset=True)
+    if ("latitude" in changes) != ("longitude" in changes):
+        raise HTTPException(
+            status_code=422, detail="Latitude and longitude must be updated together"
+        )
+
+    next_text = (
+        changes["location_text"].strip() or None
+        if "location_text" in changes and changes["location_text"] is not None
+        else (None if "location_text" in changes else private_details.location_text)
+    )
+    next_lat = changes["latitude"] if "latitude" in changes else private_details.latitude
+    next_lon = changes["longitude"] if "longitude" in changes else private_details.longitude
+    if not next_text and next_lat is None:
+        raise HTTPException(
+            status_code=422, detail="Provide an address/locality or map coordinates"
+        )
+
+    private_details.location_text = next_text
+    private_details.latitude = next_lat
+    private_details.longitude = next_lon
     db.commit()
     db.refresh(request)
     return coordinator_request_view(db, request)

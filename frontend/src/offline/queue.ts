@@ -12,7 +12,7 @@ export type PublicRequestPayload = {
 
 export type PublicRequestDraft = Partial<PublicRequestPayload>;
 export type PublicRequestQueueItem = { id: string; payload: PublicRequestPayload; created_at: number };
-export type VolunteerAction = "accept" | "start" | "complete";
+export type VolunteerAction = "accept" | "decline" | "start" | "complete";
 export type VolunteerActionQueueItem = { assignment_id: string; action: VolunteerAction; created_at: number };
 
 const PUBLIC_DRAFT_KEY = "quickconnect.public-request-draft";

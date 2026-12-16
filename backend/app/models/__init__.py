@@ -247,6 +247,13 @@ class PasswordResetToken(Base):
 
 class VolunteerProfile(Base):
     __tablename__ = "volunteer_profiles"
+    __table_args__ = (
+        CheckConstraint(
+            "(latitude IS NULL AND longitude IS NULL) OR "
+            "(latitude IS NOT NULL AND longitude IS NOT NULL)",
+            name="ck_volunteer_profiles_coordinate_pair",
+        ),
+    )
 
     user_account_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -257,6 +264,8 @@ class VolunteerProfile(Base):
     date_of_birth: Mapped[date] = mapped_column(Date, nullable=False)
     phone: Mapped[str] = mapped_column(String(32), nullable=False)
     address: Mapped[str] = mapped_column(Text, nullable=False)
+    latitude: Mapped[float | None] = mapped_column(nullable=True)
+    longitude: Mapped[float | None] = mapped_column(nullable=True)
     is_available: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -324,7 +333,7 @@ class VolunteerAssignment(Base):
             name="uq_assignment_request_volunteer",
         ),
         CheckConstraint(
-            "status IN ('invited', 'accepted', 'in_progress', 'completed', 'cancelled')",
+            "status IN ('invited', 'accepted', 'in_progress', 'completed', 'declined', 'cancelled')",
             name="ck_volunteer_assignments_status",
         ),
         CheckConstraint("invitation_round > 0", name="ck_volunteer_assignments_round"),
@@ -355,6 +364,32 @@ Index(
     unique=True,
     postgresql_where=text("status IN ('invited', 'accepted', 'in_progress')"),
 )
+
+
+class RequestVolunteerExclusion(Base):
+    __tablename__ = "request_volunteer_exclusions"
+    __table_args__ = (
+        UniqueConstraint(
+            "request_id",
+            "volunteer_user_account_id",
+            name="uq_request_volunteer_exclusion",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    request_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("assistance_requests.id", ondelete="CASCADE"), index=True
+    )
+    volunteer_user_account_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id", ondelete="CASCADE"), index=True
+    )
+    excluded_by_account_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("user_accounts.id"), nullable=False
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class AuditEvent(Base):

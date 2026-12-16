@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
+import { LocationMap } from "../components/LocationMap";
 
 type PublicRequest = {
   id: string;
@@ -175,7 +176,14 @@ export default function TrackRequestPage() {
               <dd>
                 {request.location_text && <span>{request.location_text}</span>}
                 {request.latitude !== null && request.longitude !== null && (
-                  <span className="coordinate-value">Coordinates: {request.latitude}, {request.longitude}</span>
+                  <>
+                    <span className="coordinate-value">Coordinates: {request.latitude}, {request.longitude}</span>
+                    <LocationMap
+                      coordinates={{ latitude: request.latitude, longitude: request.longitude }}
+                      label={request.title}
+                      height={200}
+                    />
+                  </>
                 )}
                 {!request.location_text && request.latitude === null && <span>Removed after request closure</span>}
               </dd>

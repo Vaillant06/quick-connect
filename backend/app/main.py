@@ -6,6 +6,8 @@ from app.api.auth import router as auth_router
 from app.api.admin import router as admin_router
 from app.api.coordinator import router as coordinator_router
 from app.api.coordinator_notifications import router as coordinator_notifications_router
+from app.api.maps import router as maps_router
+from app.api.matching import router as matching_router
 from app.api.requests import coordinator_router as coordinator_requests_router
 from app.api.requests import public_router as public_requests_router
 from app.api.organization_requests import router as organization_requests_router
@@ -19,6 +21,8 @@ app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(coordinator_router)
 app.include_router(coordinator_notifications_router)
+app.include_router(maps_router)
+app.include_router(matching_router)
 app.include_router(coordinator_requests_router)
 app.include_router(public_requests_router)
 app.include_router(organization_requests_router)

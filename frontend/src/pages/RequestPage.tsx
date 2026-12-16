@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
+import { LocationMap } from "../components/LocationMap";
+import type { Coordinates } from "../components/LocationMap";
 import {
   addPublicRequestToQueue,
   clearPublicDraft,
@@ -18,7 +20,6 @@ type RequestResult = {
   status: string;
   requested_volunteer_count: number;
 };
-type Coordinates = { latitude: number; longitude: number };
 
 function savedCoordinate(): Coordinates | null {
   const draft = readPublicDraft();
@@ -295,7 +296,6 @@ export default function RequestPage() {
       <div className="request-heading">
         <p className="eyebrow">Community support</p>
         <h1>Request help</h1>
-        <p>Share what is needed and where. A coordinator will review your request before volunteers are contacted.</p>
         <p className="offline-draft-note" role="status">{online ? "Your draft saves on this device as you type." : "Offline: your draft is saved on this device."}</p>
       </div>
 
@@ -303,11 +303,11 @@ export default function RequestPage() {
         <section className="form-section" aria-labelledby="need-section-title">
           <div className="form-section-heading">
             <span className="form-step">1</span>
-            <div><h2 id="need-section-title">What help is needed?</h2><p>Give the request a clear title and explain the situation.</p></div>
+            <div><h2 id="need-section-title">What help is needed?</h2></div>
           </div>
           <label className="form-field">
             <span>Title <b aria-hidden="true">*</b></span>
-            <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={160} minLength={2} required placeholder="For example, meals needed for a family" />
+            <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={160} minLength={2} required placeholder="ex., Need volunteer for clothes distribution" />
           </label>
           <label className="form-field">
             <span>Description <b aria-hidden="true">*</b></span>
@@ -319,7 +319,7 @@ export default function RequestPage() {
               <input type="number" min={1} max={1000} required value={volunteerCount} onChange={(event) => setVolunteerCount(event.target.value)} />
             </label>
             <label className="form-field">
-              <span>Type of help <small>(optional)</small></span>
+              <span>Type of help</span>
               <select value={needType} onChange={(event) => setNeedType(event.target.value)}>
                 <option value="">Not sure / let coordinator decide</option>
                 {needTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -327,7 +327,7 @@ export default function RequestPage() {
             </label>
           </div>
           <fieldset className="skill-picker">
-            <legend>Skills that may help <small>(optional)</small></legend>
+            <legend>Skills that may help</legend>
             {skillsLoading ? (
               <p className="field-hint" role="status">Loading skill options…</p>
             ) : skills.length > 0 ? (
@@ -360,9 +360,22 @@ export default function RequestPage() {
             <button className="button button-secondary" type="button" onClick={useCurrentLocation} disabled={locating}>
               {locating ? "Getting location…" : coordinates ? "Refresh device location" : "Use my device location"}
             </button>
-            {coordinates && <button className="text-button" type="button" onClick={() => setCoordinates(null)}>Remove device location</button>}
+            {coordinates && <button className="text-button" type="button" onClick={() => setCoordinates(null)}>Remove pin</button>}
           </div>
-          {coordinates && <p className="location-success" role="status">Device location added. You can also keep the typed address or locality.</p>}
+          <LocationMap
+            interactive
+            coordinates={coordinates}
+            onChange={(next) => {
+              setCoordinates(next);
+              if (next) setLocationError("");
+            }}
+            searchQuery={locationText}
+            onSelectLabel={(label) => {
+              if (!locationText.trim()) setLocationText(label);
+            }}
+            label="Select where help is needed on the map"
+          />
+          {coordinates && <p className="location-success" role="status">Map location pinned. You can also keep or edit the typed address or locality.</p>}
           {locationError && <p className="field-warning" role="alert">{locationError}</p>}
           <p className="privacy-note">Your exact location and callback number are shared with the organization and assigned volunteers while the request is active.</p>
         </section>

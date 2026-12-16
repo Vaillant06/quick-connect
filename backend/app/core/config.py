@@ -18,6 +18,15 @@ MAILTRAP_USERNAME = os.getenv("MAILTRAP_USERNAME", "")
 MAILTRAP_PASSWORD = os.getenv("MAILTRAP_PASSWORD", "")
 MAIL_FROM = os.getenv("MAIL_FROM", "QuickConnect <no-reply@example.com>")
 FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:5173").rstrip("/")
+NOMINATIM_BASE_URL = os.getenv(
+    "NOMINATIM_BASE_URL", "https://nominatim.openstreetmap.org"
+).rstrip("/")
+OSRM_BASE_URL = os.getenv("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/")
+NOMINATIM_USER_AGENT = os.getenv(
+    "NOMINATIM_USER_AGENT",
+    "QuickConnect/0.1 (Chennai community volunteer coordination)",
+)
+MAP_SERVICE_TIMEOUT_SECONDS = float(os.getenv("MAP_SERVICE_TIMEOUT_SECONDS", "5.0"))
 
 
 def sqlalchemy_database_url() -> str:

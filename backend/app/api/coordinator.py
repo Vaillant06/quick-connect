@@ -5,12 +5,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.auth import current_session, get_db, password_hash
 from app.models import Skill, UserAccount, UserSession, VolunteerProfile, VolunteerSkill
+from app.services.map_service import geocode_best
 
 router = APIRouter(prefix="/coordinator", tags=["coordinator"])
 
@@ -31,9 +32,17 @@ class VolunteerCreate(BaseModel):
     date_of_birth: date
     phone: str = Field(min_length=1, max_length=32)
     address: str = Field(min_length=1)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=12, max_length=128)
     skill_ids: list[UUID] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_coordinate_pair(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Latitude and longitude must be provided together")
+        return self
 
 
 class VolunteerUpdate(BaseModel):
@@ -41,9 +50,17 @@ class VolunteerUpdate(BaseModel):
     date_of_birth: date | None = None
     phone: str | None = Field(default=None, min_length=1, max_length=32)
     address: str | None = Field(default=None, min_length=1)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     email: str | None = Field(default=None, min_length=3, max_length=320)
     skill_ids: list[UUID] | None = None
     is_available: bool | None = None
+
+    @model_validator(mode="after")
+    def check_coordinate_pair(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Latitude and longitude must be provided together")
+        return self
 
 
 class VolunteerView(BaseModel):
@@ -52,6 +69,8 @@ class VolunteerView(BaseModel):
     date_of_birth: date
     phone: str
     address: str
+    latitude: float | None = None
+    longitude: float | None = None
     email: str
     skill_ids: list[UUID]
     skill_names: list[str]
@@ -98,6 +117,8 @@ def volunteer_view(db: Session, account: UserAccount, profile: VolunteerProfile)
         date_of_birth=profile.date_of_birth,
         phone=profile.phone,
         address=profile.address,
+        latitude=profile.latitude,
+        longitude=profile.longitude,
         email=account.email,
         skill_ids=[skill.id for skill in skills],
         skill_names=[skill.name for skill in skills],
@@ -160,6 +181,15 @@ def create_volunteer(
         raise HTTPException(status_code=409, detail="Email address already exists")
     skills = checked_skills(db, payload.skill_ids)
 
+    latitude = payload.latitude
+    longitude = payload.longitude
+    cleaned_address = payload.address.strip()
+    if latitude is None and longitude is None:
+        geocoded = geocode_best(cleaned_address)
+        if geocoded is not None:
+            latitude = geocoded.latitude
+            longitude = geocoded.longitude
+
     account = UserAccount(
         organization_id=coordinator.organization_id,
         email=email,
@@ -173,7 +203,9 @@ def create_volunteer(
         name=payload.name.strip(),
         date_of_birth=payload.date_of_birth,
         phone=payload.phone.strip(),
-        address=payload.address.strip(),
+        address=cleaned_address,
+        latitude=latitude,
+        longitude=longitude,
     )
     db.add(profile)
     db.add_all([VolunteerSkill(user_account_id=account.id, skill_id=skill.id) for skill in skills])
@@ -218,7 +250,15 @@ def update_volunteer(
     account, profile = get_volunteer(db, coordinator, volunteer_id)
     changes = payload.model_dump(exclude_unset=True)
 
-    null_fields = [field for field, value in changes.items() if value is None and field != "skill_ids"]
+    if ("latitude" in changes) != ("longitude" in changes):
+        raise HTTPException(
+            status_code=422, detail="Latitude and longitude must be updated together"
+        )
+
+    nullable_fields = {"skill_ids", "latitude", "longitude"}
+    null_fields = [
+        field for field, value in changes.items() if value is None and field not in nullable_fields
+    ]
     if null_fields:
         raise HTTPException(status_code=422, detail="Volunteer details cannot be cleared")
 
@@ -237,9 +277,23 @@ def update_volunteer(
         db.query(VolunteerSkill).filter(VolunteerSkill.user_account_id == account.id).delete()
         db.add_all([VolunteerSkill(user_account_id=account.id, skill_id=skill.id) for skill in skills])
 
+    previous_address = profile.address
     for field in ("name", "date_of_birth", "phone", "address", "is_available"):
         if field in changes:
             value = changes[field]
             setattr(profile, field, value.strip() if isinstance(value, str) else value)
+
+    if "latitude" in changes and "longitude" in changes:
+        profile.latitude = changes["latitude"]
+        profile.longitude = changes["longitude"]
+    elif "address" in changes and profile.address != previous_address:
+        geocoded = geocode_best(profile.address)
+        if geocoded is not None:
+            profile.latitude = geocoded.latitude
+            profile.longitude = geocoded.longitude
+        else:
+            profile.latitude = None
+            profile.longitude = None
+
     db.commit()
     return volunteer_view(db, account, profile)
