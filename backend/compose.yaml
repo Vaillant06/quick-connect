@@ -10,5 +10,15 @@ services:
     volumes:
       - quickconnect_postgres:/var/lib/postgresql/data
 
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    profiles: ["routing"]
+    command: osrm-routed --algorithm mld /data/southern-zone-latest.osrm
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - ./osrm-data:/data:ro
+
 volumes:
   quickconnect_postgres:
+

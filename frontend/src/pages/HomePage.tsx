@@ -15,7 +15,7 @@ export default function HomePage() {
             <Link className="button button-primary" to="/request">Request help <span aria-hidden="true">→</span></Link>
             <Link className="button button-secondary" to="/track">Track a request</Link>
           </div>
-          <p className="location-note"><span aria-hidden="true">⌖</span> Starting in Madurai, Tamil Nadu</p>
+          <p className="location-note"><span aria-hidden="true">⌖</span> Starting in Chennai, Tamil Nadu</p>
         </div>
         <div className="hero-art" aria-label="A community helping one another">
           <div className="art-orbit orbit-one" />

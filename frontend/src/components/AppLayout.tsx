@@ -1,6 +1,6 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { ROLE_HOME, ROLE_LABELS } from "../auth/types";
+import { ROLE_HOME } from "../auth/types";
 
 export default function AppLayout() {
   const { account, logout } = useAuth();
@@ -12,14 +12,13 @@ export default function AppLayout() {
           <span>QuickConnect</span>
         </Link>
         <nav className="main-nav" aria-label="Main navigation">
-          <NavLink to="/request">Request help</NavLink>
+          {!account && <NavLink to="/request">Request help</NavLink>}
           <NavLink to="/track">Track request</NavLink>
           {account ? (
             <>
               {account.role === "volunteer" && <NavLink to="/volunteer/notifications">Notifications</NavLink>}
               {account.role === "coordinator" && <NavLink to="/coordinator/notifications">Notifications</NavLink>}
               <NavLink to={ROLE_HOME[account.role]}>Dashboard</NavLink>
-              <span className="account-label">{ROLE_LABELS[account.role]}</span>
               <button className="nav-sign-in sign-out-button" type="button" onClick={() => void logout()}>
                 Sign out
               </button>

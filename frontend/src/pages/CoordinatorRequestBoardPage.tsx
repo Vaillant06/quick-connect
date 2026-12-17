@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { CoordinatorHeader } from "../components/CoordinatorHeader";
+import { LocationMap } from "../components/LocationMap";
 
 type RequestSummary = {
   id: string;
@@ -60,6 +61,9 @@ function RequestCard({
   claiming?: boolean;
   onClaim?: (requestId: string) => void;
 }) {
+  const [showMap, setShowMap] = useState(false);
+  const hasCoordinates = request.latitude !== null && request.longitude !== null;
+
   return (
     <article className="coordinator-request-card">
       <div className="coordinator-request-topline">
@@ -80,10 +84,28 @@ function RequestCard({
         <div><dt>Volunteers needed</dt><dd>{request.requested_volunteer_count}</dd></div>
         <div className="board-detail-wide"><dt>Location</dt><dd>
           {request.location_text && <span>{request.location_text}</span>}
-          {request.latitude !== null && request.longitude !== null && (
-            <span className="board-coordinates">Coordinates: {request.latitude}, {request.longitude}</span>
+          {hasCoordinates && (
+            <span className="board-coordinates">
+              Coordinates: {request.latitude}, {request.longitude}{" "}
+              <button
+                className="text-button qc-inline-map-toggle"
+                type="button"
+                onClick={() => setShowMap((open) => !open)}
+              >
+                {showMap ? "Hide map" : "View on map"}
+              </button>
+            </span>
           )}
-          {!request.location_text && request.latitude === null && <span>Location details unavailable</span>}
+          {showMap && hasCoordinates && (
+            <LocationMap
+              coordinates={{ latitude: request.latitude!, longitude: request.longitude! }}
+              label={request.title}
+              height={200}
+              showDirectionsLink
+              tone={request.urgency === "high" ? "urgent" : claimable ? "secondary" : "primary"}
+            />
+          )}
+          {!request.location_text && !hasCoordinates && <span>Location details unavailable</span>}
         </dd></div>
         <div className="board-detail-wide"><dt>Suggested skills</dt><dd>{request.suggested_skill_names.length ? request.suggested_skill_names.join(", ") : "None specified"}</dd></div>
         <div className="board-detail-wide"><dt>Callback phone</dt><dd>
@@ -103,7 +125,7 @@ function RequestCard({
 }
 
 export default function CoordinatorRequestBoardPage() {
-  const { account, token } = useAuth();
+  const { token } = useAuth();
   const [available, setAvailable] = useState<RequestSummary[]>([]);
   const [owned, setOwned] = useState<RequestSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -193,18 +215,7 @@ export default function CoordinatorRequestBoardPage() {
 
   return (
     <div className="coordinator-board">
-      <header className="board-heading">
-        <div>
-          <p className="eyebrow">Coordinator workspace</p>
-          <h1>Request board</h1>
-          <p>Review shared requests and keep track of your organization’s requests.</p>
-        </div>
-        <div className="board-header-actions">
-          <Link className="button button-secondary" to="/coordinator/volunteers">Manage volunteers</Link>
-          <Link className="button button-primary" to="/coordinator/requests">Manage requests</Link>
-          <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
-        </div>
-      </header>
+      <CoordinatorHeader activeSection="dashboard" />
 
       {error && (
         <div className="board-alert board-alert-error" role="alert">

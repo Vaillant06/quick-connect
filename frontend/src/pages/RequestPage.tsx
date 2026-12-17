@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
+import { LocationMap } from "../components/LocationMap";
+import type { Coordinates } from "../components/LocationMap";
 import {
   addPublicRequestToQueue,
   clearPublicDraft,
@@ -18,7 +20,6 @@ type RequestResult = {
   status: string;
   requested_volunteer_count: number;
 };
-type Coordinates = { latitude: number; longitude: number };
 
 function savedCoordinate(): Coordinates | null {
   const draft = readPublicDraft();
@@ -48,13 +49,21 @@ export default function RequestPage() {
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
   const [callbackPhone, setCallbackPhone] = useState(() => readPublicDraft()?.callback_phone ?? "");
+  const [currentStep, setCurrentStep] = useState(0);
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<RequestResult | null>(null);
+  const [syncedRequest, setSyncedRequest] = useState<RequestResult | null>(null);
   const [copied, setCopied] = useState(false);
   const [queued, setQueued] = useState(() => getPublicRequestQueue().length > 0);
   const [online, setOnline] = useState(navigator.onLine);
   const syncInProgress = useRef(false);
+  const requestFormRef = useRef<HTMLFormElement>(null);
+  const hasActiveDraft = useRef(false);
+  hasActiveDraft.current = currentStep > 0 || Boolean(
+    title.trim() || description.trim() || locationText.trim() || callbackPhone.trim() ||
+    coordinates || selectedSkillIds.length || needType,
+  );
 
   const syncQueuedRequests = useCallback(async () => {
     if (!navigator.onLine || syncInProgress.current) return;
@@ -66,8 +75,12 @@ export default function RequestPage() {
           removePublicRequestFromQueue(item.id);
           clearPublicDraft();
           setQueued(getPublicRequestQueue().length > 0);
-          setResult(submitted);
-          window.scrollTo({ top: 0, behavior: "smooth" });
+          if (hasActiveDraft.current) {
+            setSyncedRequest(submitted);
+          } else {
+            setResult(submitted);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }
         } catch {
           break;
         }
@@ -161,8 +174,32 @@ export default function RequestPage() {
     );
   }
 
+  function goToNextStep() {
+    const activeSection = requestFormRef.current?.querySelector<HTMLElement>(
+      `[aria-labelledby="${["need-section-title", "location-section-title", "contact-section-title"][currentStep]}"]`,
+    );
+    const invalidField = activeSection?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(":invalid");
+    if (invalidField) {
+      invalidField.reportValidity();
+      return;
+    }
+    setFormError("");
+    setCurrentStep(Math.min(currentStep + 1, 2));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function goToPreviousStep() {
+    setFormError("");
+    setCurrentStep((step) => Math.max(step - 1, 0));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (currentStep < 2) {
+      goToNextStep();
+      return;
+    }
     setFormError("");
     if (title.trim().length < 2) {
       setFormError("Enter a title with at least 2 characters.");
@@ -239,7 +276,9 @@ export default function RequestPage() {
 
   function resetForm() {
     setResult(null);
+    setSyncedRequest(null);
     setQueued(false);
+    setCurrentStep(0);
     clearPublicDraft();
     setTitle("");
     setDescription("");
@@ -295,19 +334,27 @@ export default function RequestPage() {
       <div className="request-heading">
         <p className="eyebrow">Community support</p>
         <h1>Request help</h1>
-        <p>Share what is needed and where. A coordinator will review your request before volunteers are contacted.</p>
         <p className="offline-draft-note" role="status">{online ? "Your draft saves on this device as you type." : "Offline: your draft is saved on this device."}</p>
       </div>
 
-      <form className="request-form" onSubmit={(event) => void handleSubmit(event)}>
-        <section className="form-section" aria-labelledby="need-section-title">
+      {syncedRequest && <p className="queued-sync-notice" role="status">
+        A saved request was submitted. Request ID: <strong>{syncedRequest.id}</strong>{" "}
+        <Link to={`/track?id=${syncedRequest.id}`}>Track it</Link>
+      </p>}
+
+      <form ref={requestFormRef} className="request-form" onSubmit={(event) => void handleSubmit(event)}>
+        <div className="request-progress" aria-label={`Step ${currentStep + 1} of 3`}>
+          <span>Step {currentStep + 1} of 3</span>
+          <div className="request-progress-track" aria-hidden="true"><span style={{ width: `${((currentStep + 1) / 3) * 100}%` }} /></div>
+        </div>
+        {currentStep === 0 && <section className="form-section" aria-labelledby="need-section-title">
           <div className="form-section-heading">
             <span className="form-step">1</span>
-            <div><h2 id="need-section-title">What help is needed?</h2><p>Give the request a clear title and explain the situation.</p></div>
+            <div><h2 id="need-section-title">What help is needed?</h2></div>
           </div>
           <label className="form-field">
             <span>Title <b aria-hidden="true">*</b></span>
-            <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={160} minLength={2} required placeholder="For example, meals needed for a family" />
+            <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={160} minLength={2} required placeholder="ex., Need volunteer for clothes distribution" />
           </label>
           <label className="form-field">
             <span>Description <b aria-hidden="true">*</b></span>
@@ -327,7 +374,7 @@ export default function RequestPage() {
             </label>
           </div>
           <fieldset className="skill-picker">
-            <legend>Skills that may help <small>(optional)</small></legend>
+            <legend>Skills that may help</legend>
             {skillsLoading ? (
               <p className="field-hint" role="status">Loading skill options…</p>
             ) : skills.length > 0 ? (
@@ -345,29 +392,47 @@ export default function RequestPage() {
             {skillsError && <p className="field-hint field-warning" role="status">{skillsError}</p>}
             <p className="field-hint">These are suggestions. The coordinator will verify the skills needed.</p>
           </fieldset>
-        </section>
+        </section>}
 
-        <section className="form-section" aria-labelledby="location-section-title">
+        {currentStep === 1 && <section className="form-section location-step" aria-labelledby="location-section-title">
           <div className="form-section-heading">
             <span className="form-step">2</span>
-            <div><h2 id="location-section-title">Where is help needed?</h2><p>Enter a location volunteers can recognize, or share your device location.</p></div>
+            <div><h2 id="location-section-title">Where is help needed?</h2></div>
           </div>
-          <label className="form-field">
-            <span>Address, landmark, or locality {!coordinates && <b aria-hidden="true">*</b>}</span>
-            <textarea value={locationText} onChange={(event) => setLocationText(event.target.value)} maxLength={2000} required={!coordinates} rows={3} placeholder="Address, nearby landmark, or at least the locality" />
-          </label>
-          <div className="location-controls">
-            <button className="button button-secondary" type="button" onClick={useCurrentLocation} disabled={locating}>
-              {locating ? "Getting location…" : coordinates ? "Refresh device location" : "Use my device location"}
-            </button>
-            {coordinates && <button className="text-button" type="button" onClick={() => setCoordinates(null)}>Remove device location</button>}
+          <div className="location-step-details">
+            <label className="form-field">
+              <span>Address, landmark, or locality {!coordinates && <b aria-hidden="true">*</b>}</span>
+              <textarea value={locationText} onChange={(event) => setLocationText(event.target.value)} maxLength={2000} required={!coordinates} rows={4} placeholder="Address, nearby landmark, or at least the locality" />
+            </label>
+            <div className="location-controls">
+              <button className="button button-secondary" type="button" onClick={useCurrentLocation} disabled={locating}>
+                {locating ? "Getting location…" : coordinates ? "Refresh device location" : "Use my device location"}
+              </button>
+              {coordinates && <button className="text-button" type="button" onClick={() => setCoordinates(null)}>Remove pin</button>}
+            </div>
+            {coordinates && <p className="location-success" role="status">Map location pinned. You can also keep or edit the typed address or locality.</p>}
+            {locationError && <p className="field-warning" role="alert">{locationError}</p>}
+            <p className="privacy-note">Your exact location and callback number are shared with the organization and assigned volunteers while the request is active.</p>
           </div>
-          {coordinates && <p className="location-success" role="status">Device location added. You can also keep the typed address or locality.</p>}
-          {locationError && <p className="field-warning" role="alert">{locationError}</p>}
-          <p className="privacy-note">Your exact location and callback number are shared with the organization and assigned volunteers while the request is active.</p>
-        </section>
+          <div className="location-step-map">
+            <LocationMap
+              interactive
+              coordinates={coordinates}
+              onChange={(next) => {
+                setCoordinates(next);
+                if (next) setLocationError("");
+              }}
+              searchQuery={locationText}
+              onSelectLabel={(label) => {
+                if (!locationText.trim()) setLocationText(label);
+              }}
+              label="Select where help is needed on the map"
+              height={430}
+            />
+          </div>
+        </section>}
 
-        <section className="form-section" aria-labelledby="contact-section-title">
+        {currentStep === 2 && <section className="form-section" aria-labelledby="contact-section-title">
           <div className="form-section-heading">
             <span className="form-step">3</span>
             <div><h2 id="contact-section-title">How can we reach you?</h2><p>You can leave this blank if you do not want a callback.</p></div>
@@ -376,14 +441,21 @@ export default function RequestPage() {
             <span>Callback phone <small>(optional)</small></span>
             <input type="tel" autoComplete="tel" maxLength={32} value={callbackPhone} onChange={(event) => setCallbackPhone(event.target.value)} placeholder="Phone number" />
           </label>
-        </section>
+        </section>}
 
         {formError && <p className="form-submit-error" role="alert">{formError}</p>}
         <div className="request-submit-row">
-          <p><b>*</b> Required fields</p>
-          <button className="button button-primary" type="submit" disabled={submitting}>
-            {submitting ? "Submitting request…" : "Submit request"}
-          </button>
+          <p>Step {currentStep + 1} of 3 · <b>*</b> Required fields</p>
+          <div className="request-step-actions">
+            {currentStep > 0 && <button className="button button-secondary" type="button" onClick={goToPreviousStep}>Back</button>}
+            {currentStep < 2 ? (
+              <button className="button button-primary" type="button" onClick={goToNextStep}>Next</button>
+            ) : (
+              <button className="button button-primary" type="submit" disabled={submitting}>
+                {submitting ? "Submitting request…" : "Submit request"}
+              </button>
+            )}
+          </div>
         </div>
       </form>
     </div>

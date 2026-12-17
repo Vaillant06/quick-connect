@@ -11,6 +11,7 @@ from app.models import (
     AssistanceRequest,
     AuditEvent,
     RequestPrivateDetails,
+    RequestVolunteerExclusion,
     VolunteerAssignment,
 )
 
@@ -30,6 +31,9 @@ def audit_and_remove_operational_details(
     db.flush()
     db.execute(delete(RequestPrivateDetails).where(RequestPrivateDetails.request_id == request_id))
     db.execute(delete(VolunteerAssignment).where(VolunteerAssignment.request_id == request_id))
+    db.execute(
+        delete(RequestVolunteerExclusion).where(RequestVolunteerExclusion.request_id == request_id)
+    )
 
 
 def cleanup_expired_records(

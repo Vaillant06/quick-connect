@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { LocationMap } from "../components/LocationMap";
 import {
   addVolunteerActionToQueue,
   getVolunteerActionQueue,
@@ -39,6 +40,7 @@ const ASSIGNMENT_LABELS: Record<string, string> = {
   accepted: "Accepted",
   in_progress: "In progress",
   completed: "Completed",
+  declined: "Declined",
   cancelled: "Invitation closed",
 };
 
@@ -74,7 +76,7 @@ function AssignmentCard({
   assignment: Assignment;
   busy: boolean;
   queued: boolean;
-  onAction: (assignment: Assignment, action: "accept" | "start" | "complete") => void;
+  onAction: (assignment: Assignment, action: "accept" | "decline" | "start" | "complete") => void;
 }) {
   const canStart = assignment.assignment_status === "accepted"
     && ["accepted", "in_progress"].includes(assignment.request_status);
@@ -108,7 +110,18 @@ function AssignmentCard({
             {(assignment.location_text || assignment.latitude !== null) && (
               <div className="assignment-detail-wide"><dt>Location</dt><dd>
                 {assignment.location_text && <span>{assignment.location_text}</span>}
-                {assignment.latitude !== null && assignment.longitude !== null && <span className="board-coordinates">Coordinates: {assignment.latitude}, {assignment.longitude}</span>}
+                {assignment.latitude !== null && assignment.longitude !== null && (
+                  <>
+                    <span className="board-coordinates">Coordinates: {assignment.latitude}, {assignment.longitude}</span>
+                    <LocationMap
+                      coordinates={{ latitude: assignment.latitude, longitude: assignment.longitude }}
+                      label={assignment.title}
+                      height={200}
+                      showDirectionsLink
+                      tone={assignment.urgency === "high" ? "urgent" : "primary"}
+                    />
+                  </>
+                )}
               </dd></div>
             )}
             {assignment.callback_phone && (
@@ -123,9 +136,14 @@ function AssignmentCard({
       {assignment.assignment_status === "invited" && (
         <div className="assignment-actions">
           <span>Invitation round {assignment.invitation_round}</span>
-          <button className="button button-primary" type="button" disabled={busy || queued} onClick={() => onAction(assignment, "accept")}>
-            {queued ? "Queued — waiting for connection" : busy ? "Accepting…" : "Accept invitation"}
-          </button>
+          <div className="qc-volunteer-invite-buttons">
+            <button className="button button-secondary" type="button" disabled={busy || queued} onClick={() => onAction(assignment, "decline")}>
+              {queued ? "Queued" : busy ? "Updating…" : "Decline"}
+            </button>
+            <button className="button button-primary" type="button" disabled={busy || queued} onClick={() => onAction(assignment, "accept")}>
+              {queued ? "Queued — waiting for connection" : busy ? "Accepting…" : "Accept invitation"}
+            </button>
+          </div>
         </div>
       )}
       {assignment.assignment_status === "accepted" && (
@@ -141,6 +159,7 @@ function AssignmentCard({
         </div>
       )}
       {queued && <p className="offline-action-note" role="status">Your action is saved on this device and will sync when online.</p>}
+      {assignment.assignment_status === "declined" && <p className="assignment-closed-note">You declined this invitation.</p>}
       {assignment.assignment_status === "cancelled" && <p className="assignment-closed-note">This invitation is closed and no action is needed.</p>}
       {assignment.assignment_status === "completed" && <p className="assignment-closed-note">You marked your assignment complete.</p>}
     </article>
@@ -242,7 +261,7 @@ export default function VolunteerAssignmentsPage() {
     };
   }, [syncQueuedActions]);
 
-  async function transition(assignment: Assignment, action: "accept" | "start" | "complete") {
+  async function transition(assignment: Assignment, action: "accept" | "decline" | "start" | "complete") {
     if (!token || !account?.id) return;
     setActingId(assignment.assignment_id);
     setNotice("");
@@ -266,6 +285,7 @@ export default function VolunteerAssignmentsPage() {
       await apiClient.post<Assignment>(`/volunteer/assignments/${assignment.assignment_id}/${action}`, undefined, token);
       const messages = {
         accept: `You accepted the invitation for “${assignment.title}”.`,
+        decline: `You declined the invitation for “${assignment.title}”.`,
         start: `You started “${assignment.title}”.`,
         complete: `You marked your assignment for “${assignment.title}” complete.`,
       };
@@ -320,14 +340,11 @@ export default function VolunteerAssignmentsPage() {
 
   return (
     <div className="coordinator-board volunteer-dashboard">
-      <header className="board-heading">
-        <div>
-          <p className="eyebrow">Volunteer workspace</p>
-          <h1>Your assignments</h1>
-          <p>Review invitations and update the progress of tasks you accept.</p>
-        </div>
+      <header className="board-heading volunteer-header">
+        {account?.email && (
+          <div className="board-coordinator-chip"><span className="board-chip-dot" />{account.email}</div>
+        )}
         <div className="volunteer-presence-controls">
-          <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
           <label className="availability-input volunteer-availability-toggle">
             <input type="checkbox" role="switch" checked={isAvailable ?? false} disabled={isAvailable === null || availabilitySaving || !online} onChange={(event) => void updateAvailability(event.target.checked)} />
             <span className="availability-switch-track" aria-hidden="true"><span /></span>
