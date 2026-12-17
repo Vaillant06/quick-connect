@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
-import { LocationMap, OverviewMap } from "../components/LocationMap";
-import type { Coordinates, MapMarkerItem } from "../components/LocationMap";
+import { CoordinatorHeader } from "../components/CoordinatorHeader";
+import { LocationMap } from "../components/LocationMap";
+import type { Coordinates } from "../components/LocationMap";
 
 type Skill = { id: string; name: string };
 type Volunteer = {
@@ -70,19 +70,7 @@ export default function CoordinatorVolunteerManagementPage() {
   const [form, setForm] = useState<VolunteerForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [savingAvailabilityId, setSavingAvailabilityId] = useState("");
-  const [showOverviewMap, setShowOverviewMap] = useState(false);
   const [expandedMapId, setExpandedMapId] = useState<string | null>(null);
-
-  const overviewMarkers: MapMarkerItem[] = volunteers
-    .filter((v) => v.latitude !== null && v.longitude !== null)
-    .map((v) => ({
-      id: v.id,
-      title: v.name,
-      subtitle: `${v.is_available ? "Available" : "Unavailable"} • ${v.address}`,
-      latitude: v.latitude!,
-      longitude: v.longitude!,
-      tone: v.is_available ? "primary" : "muted",
-    }));
 
   const loadData = useCallback(async () => {
     if (!token) return;
@@ -221,35 +209,7 @@ export default function CoordinatorVolunteerManagementPage() {
 
   return (
     <div className="coordinator-board volunteer-management">
-      <header className="board-heading">
-        <div>
-          <p className="eyebrow">Coordinator workspace</p>
-          <h1>Volunteers</h1>
-          <p>Manage volunteer details, skills, and assignment availability for your organization.</p>
-        </div>
-        <div className="board-header-actions">
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={() => setShowOverviewMap((open) => !open)}
-          >
-            {showOverviewMap ? "Hide map" : `Map overview (${overviewMarkers.length})`}
-          </button>
-          <Link className="button button-secondary" to="/coordinator">Request board</Link>
-          <Link className="button button-secondary" to="/coordinator/requests">Manage requests</Link>
-          <button className="button button-primary" type="button" onClick={startCreate}>Register volunteer</button>
-        </div>
-      </header>
-
-      {showOverviewMap && (
-        <section className="board-section" aria-label="Volunteer locations overview map">
-          <OverviewMap
-            markers={overviewMarkers}
-            label="Organization volunteers overview map"
-            emptyMessage="No volunteers have pinned origin coordinates yet."
-          />
-        </section>
-      )}
+      <CoordinatorHeader activeSection="volunteers" />
 
       {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
       {loadError && <div className="board-alert board-alert-error" role="alert"><span>{loadError}</span><button className="text-button" type="button" onClick={() => void loadData()}>Try again</button></div>}
@@ -258,7 +218,7 @@ export default function CoordinatorVolunteerManagementPage() {
         <form className="phone-request-form volunteer-form" onSubmit={(event) => void saveVolunteer(event)}>
           <div className="form-section-heading">
             <span className="form-step">{editingId ? "✎" : "+"}</span>
-            <div><h2>{editingId ? "Edit volunteer details" : "Register a volunteer"}</h2><p>{editingId ? "Changes are saved by the coordinator." : "Create a volunteer account for your organization."}</p></div>
+            <div><h2>{editingId ? "Edit volunteer details" : "Create volunteer"}</h2><p>{editingId ? "Changes are saved by the coordinator." : "Create a volunteer account for your organization."}</p></div>
           </div>
           <div className="volunteer-form-grid">
             <label className="form-field"><span>Full name <b>*</b></span><input required maxLength={160} autoComplete="name" value={form.name} onChange={(event) => updateForm("name", event.target.value)} /></label>
@@ -280,6 +240,7 @@ export default function CoordinatorVolunteerManagementPage() {
               }}
               label="Pin volunteer origin location on map"
               height={230}
+              tone={form.is_available ? "volunteer" : "muted"}
             />
           </div>
           <fieldset className="skill-picker volunteer-skill-picker">
@@ -293,7 +254,13 @@ export default function CoordinatorVolunteerManagementPage() {
       )}
 
       <section className="board-section" aria-labelledby="volunteer-list-title">
-        <div className="board-section-heading"><div><p className="eyebrow">Your organization</p><h2 id="volunteer-list-title">Registered volunteers</h2></div><span className="board-count">{volunteers.length}</span></div>
+        <div className="board-section-heading">
+          <div><p className="eyebrow">Your organization</p><h2 id="volunteer-list-title">Registered volunteers</h2></div>
+          <div className="board-section-actions">
+            <button className="button button-primary" type="button" onClick={startCreate}>Create volunteer</button>
+            {/* <span className="board-count">{volunteers.length}</span> */}
+          </div>
+        </div>
         {loading ? <p className="board-empty" role="status">Loading volunteers…</p> : loadError ? <p className="board-empty">Volunteers could not be loaded.</p> : volunteers.length === 0 ? <p className="board-empty">No volunteers are registered yet.</p> : (
           <div className="volunteer-list">
             {volunteers.map((volunteer) => {
@@ -328,7 +295,7 @@ export default function CoordinatorVolunteerManagementPage() {
                           coordinates={{ latitude: volunteer.latitude!, longitude: volunteer.longitude! }}
                           label={volunteer.name}
                           height={190}
-                          tone={volunteer.is_available ? "primary" : "muted"}
+                          tone={volunteer.is_available ? "volunteer" : "muted"}
                         />
                       )}
                     </dd></div>

@@ -1,5 +1,6 @@
 """Coordinator operations for the shared skill catalogue and volunteers."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -10,8 +11,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.auth import current_session, get_db, password_hash
-from app.models import Skill, UserAccount, UserSession, VolunteerProfile, VolunteerSkill
-from app.services.map_service import geocode_best
+from app.models import (
+    AssistanceRequest,
+    RequestPrivateDetails,
+    Skill,
+    UserAccount,
+    UserSession,
+    VolunteerAssignment,
+    VolunteerProfile,
+    VolunteerSkill,
+)
+from app.services.map_service import geocode_best, route_geometry
 
 router = APIRouter(prefix="/coordinator", tags=["coordinator"])
 
@@ -75,6 +85,19 @@ class VolunteerView(BaseModel):
     skill_ids: list[UUID]
     skill_names: list[str]
     is_available: bool
+
+
+class AcceptedAssignmentConnectionView(BaseModel):
+    assignment_id: UUID
+    request_id: UUID
+    request_title: str
+    volunteer_id: UUID
+    volunteer_name: str
+    assignment_status: str
+    coordinates: list[tuple[float, float]]
+    distance_km: float | None = None
+    duration_minutes: float | None = None
+    is_road_route: bool
 
 
 def current_coordinator(
@@ -297,3 +320,73 @@ def update_volunteer(
 
     db.commit()
     return volunteer_view(db, account, profile)
+
+
+@router.get("/map/connections", response_model=list[AcceptedAssignmentConnectionView])
+def list_map_connections(
+    coordinator: Annotated[UserAccount, Depends(current_coordinator)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[AcceptedAssignmentConnectionView]:
+    """Return active accepted volunteer-to-request route paths for the coordinator map."""
+    rows = list(
+        db.execute(
+            select(
+                VolunteerAssignment,
+                AssistanceRequest,
+                RequestPrivateDetails,
+                VolunteerProfile,
+            )
+            .join(AssistanceRequest, AssistanceRequest.id == VolunteerAssignment.request_id)
+            .join(
+                RequestPrivateDetails,
+                RequestPrivateDetails.request_id == AssistanceRequest.id,
+            )
+            .join(
+                VolunteerProfile,
+                VolunteerProfile.user_account_id
+                == VolunteerAssignment.volunteer_user_account_id,
+            )
+            .where(
+                AssistanceRequest.organization_id == coordinator.organization_id,
+                AssistanceRequest.status.notin_(("completed", "rejected", "cancelled")),
+                VolunteerAssignment.status.in_(("accepted", "in_progress")),
+                VolunteerProfile.latitude.is_not(None),
+                VolunteerProfile.longitude.is_not(None),
+                RequestPrivateDetails.latitude.is_not(None),
+                RequestPrivateDetails.longitude.is_not(None),
+            )
+            .order_by(VolunteerAssignment.accepted_at.desc().nullslast())
+        )
+    )
+    if not rows:
+        return []
+
+    coord_pairs = [
+        (
+            (float(profile.latitude), float(profile.longitude)),
+            (float(details.latitude), float(details.longitude)),
+        )
+        for _, _, details, profile in rows
+        if profile.latitude is not None
+        and profile.longitude is not None
+        and details.latitude is not None
+        and details.longitude is not None
+    ]
+    with ThreadPoolExecutor(max_workers=min(6, len(coord_pairs))) as pool:
+        routes = list(pool.map(lambda pair: route_geometry(pair[0], pair[1]), coord_pairs))
+
+    return [
+        AcceptedAssignmentConnectionView(
+            assignment_id=assignment.id,
+            request_id=request.id,
+            request_title=request.title,
+            volunteer_id=assignment.volunteer_user_account_id,
+            volunteer_name=profile.name,
+            assignment_status=assignment.status,
+            coordinates=route.coordinates,
+            distance_km=route.distance_km,
+            duration_minutes=route.duration_minutes,
+            is_road_route=route.is_road_route,
+        )
+        for (assignment, request, _, profile), route in zip(rows, routes)
+    ]

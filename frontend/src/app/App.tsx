@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "../auth/ProtectedRoute";
 import AppLayout from "../components/AppLayout";
+import CoordinatorMapPage from "../pages/CoordinatorMapPage";
 import CoordinatorRequestBoardPage from "../pages/CoordinatorRequestBoardPage";
 import CoordinatorNotificationsPage from "../pages/CoordinatorNotificationsPage";
 import CoordinatorRequestManagementPage from "../pages/CoordinatorRequestManagementPage";
@@ -39,6 +40,9 @@ export default function App() {
         </Route>
         <Route element={<ProtectedRoute roles={["coordinator"]} />}>
           <Route path="coordinator" element={<CoordinatorRequestBoardPage />} />
+        </Route>
+        <Route element={<ProtectedRoute roles={["coordinator"]} />}>
+          <Route path="coordinator/map" element={<CoordinatorMapPage />} />
         </Route>
         <Route element={<ProtectedRoute roles={["coordinator"]} />}>
           <Route path="coordinator/notifications" element={<CoordinatorNotificationsPage />} />

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
-import { LocationMap, OverviewMap } from "../components/LocationMap";
-import type { Coordinates, MapMarkerItem } from "../components/LocationMap";
+import { CoordinatorHeader } from "../components/CoordinatorHeader";
+import { LocationMap } from "../components/LocationMap";
+import type { Coordinates } from "../components/LocationMap";
 import { MatchingPanel } from "../components/MatchingPanel";
 
 type Skill = { id: string; name: string };
@@ -312,7 +312,6 @@ export default function CoordinatorRequestManagementPage() {
   const [selectedRequiredSkillIds, setSelectedRequiredSkillIds] = useState<string[]>([]);
   const [verifyCoordinates, setVerifyCoordinates] = useState<Coordinates | null>(null);
   const [actionReason, setActionReason] = useState("");
-  const [showOverviewMap, setShowOverviewMap] = useState(false);
   const [showPhoneForm, setShowPhoneForm] = useState(false);
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
   const [phoneError, setPhoneError] = useState("");
@@ -328,17 +327,6 @@ export default function CoordinatorRequestManagementPage() {
   const queueRankById = new Map(
     matchingQueue.map((item) => [item.request_id, item.priority_rank]),
   );
-
-  const overviewMarkers: MapMarkerItem[] = requests
-    .filter((r) => r.latitude !== null && r.longitude !== null)
-    .map((r) => ({
-      id: r.id,
-      title: r.title,
-      subtitle: `${STATUS_LABELS[r.status] ?? formatLabel(r.status)}${r.location_text ? ` • ${r.location_text}` : ""}`,
-      latitude: r.latitude!,
-      longitude: r.longitude!,
-      tone: (r.urgency === "high" ? "urgent" : "primary") as MapMarkerItem["tone"],
-    }));
 
   const loadData = useCallback(async () => {
     if (!token) return;
@@ -478,71 +466,10 @@ export default function CoordinatorRequestManagementPage() {
 
   return (
     <div className="coordinator-board coordinator-management">
-      <header className="board-heading">
-        <div>
-          <p className="eyebrow">Coordinator workspace</p>
-          <h1>Manage requests</h1>
-          <p>Record phone requests, review new requests, and update their status.</p>
-        </div>
-        <div className="board-header-actions">
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={() => setShowOverviewMap((open) => !open)}
-          >
-            {showOverviewMap ? "Hide map" : `Map overview (${overviewMarkers.length})`}
-          </button>
-          <Link className="button button-secondary" to="/coordinator">Request board</Link>
-          <Link className="button button-secondary" to="/coordinator/volunteers">Manage volunteers</Link>
-          <button className="button button-primary" type="button" onClick={() => setShowPhoneForm((open) => !open)}>
-            {showPhoneForm ? "Close phone form" : "Record phone request"}
-          </button>
-        </div>
-      </header>
-
-      {showOverviewMap && (
-        <section className="board-section" aria-label="Organization requests map overview">
-          <OverviewMap
-            markers={overviewMarkers}
-            label="Organization requests overview map"
-            emptyMessage="None of your organization's active requests have map coordinates yet."
-          />
-        </section>
-      )}
+      <CoordinatorHeader activeSection="requests" />
 
       {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
       {loadError && <div className="board-alert board-alert-error" role="alert"><span>{loadError}</span><button className="text-button" type="button" onClick={() => void loadData()}>Try again</button></div>}
-
-      {showPhoneForm && (
-        <form className="phone-request-form" onSubmit={(event) => void createPhoneRequest(event)}>
-          <div className="form-section-heading">
-            <span className="form-step">☎</span>
-            <div><h2>Record a request by phone</h2><p>Enter the information provided by the caller. It will start as pending review.</p></div>
-          </div>
-          <label className="form-field"><span>Title <b>*</b></span><input required minLength={2} maxLength={160} value={phoneTitle} onChange={(event) => setPhoneTitle(event.target.value)} /></label>
-          <label className="form-field"><span>Description <b>*</b></span><textarea required rows={4} maxLength={10000} value={phoneDescription} onChange={(event) => setPhoneDescription(event.target.value)} /></label>
-          <div className="form-field-row">
-            <label className="form-field"><span>Volunteers needed <b>*</b></span><input type="number" required min={1} max={1000} value={phoneCount} onChange={(event) => setPhoneCount(event.target.value)} /></label>
-            <label className="form-field"><span>Type of help <small>(optional)</small></span><select value={phoneNeedType} onChange={(event) => setPhoneNeedType(event.target.value)}><option value="">Not set</option>{NEED_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-          </div>
-          <label className="form-field"><span>Address, landmark, or locality {!phoneCoordinates && <b>*</b>}</span><textarea required={!phoneCoordinates} rows={2} maxLength={2000} value={phoneLocation} onChange={(event) => setPhoneLocation(event.target.value)} placeholder="Enter the location provided by the caller" /></label>
-          <LocationMap
-            interactive
-            coordinates={phoneCoordinates}
-            onChange={setPhoneCoordinates}
-            searchQuery={phoneLocation}
-            onSelectLabel={(label) => {
-              if (!phoneLocation.trim()) setPhoneLocation(label);
-            }}
-            label="Pin caller location on the map"
-            height={230}
-          />
-          <label className="form-field"><span>Callback phone <small>(optional)</small></span><input type="tel" maxLength={32} value={phoneCallback} onChange={(event) => setPhoneCallback(event.target.value)} /></label>
-          <fieldset className="skill-picker"><legend>Suggested skills <small>(optional)</small></legend><div className="skill-options">{skills.map((skill) => <label className={phoneSkillIds.includes(skill.id) ? "skill-option selected" : "skill-option"} key={skill.id}><input type="checkbox" checked={phoneSkillIds.includes(skill.id)} onChange={() => togglePhoneSkill(skill.id)} /><span>{skill.name}</span></label>)}</div></fieldset>
-          {phoneError && <p className="form-submit-error management-action-error" role="alert">{phoneError}</p>}
-          <div className="request-submit-row"><p>Required fields are marked with <b>*</b>.</p><button className="button button-primary" type="submit" disabled={phoneSubmitting}>{phoneSubmitting ? "Saving…" : "Save phone request"}</button></div>
-        </form>
-      )}
 
       {matchingQueue.length > 0 && (
         <section className="board-section qc-queue-section" aria-labelledby="matching-queue-title">
@@ -579,7 +506,45 @@ export default function CoordinatorRequestManagementPage() {
       )}
 
       <section className="board-section" aria-labelledby="coordinator-requests-title">
-        <div className="board-section-heading"><div><p className="eyebrow">Organization requests</p><h2 id="coordinator-requests-title">Review and manage</h2></div><span className="board-count">{requests.length}</span></div>
+        <div className="board-section-heading">
+          <div><p className="eyebrow">Organization requests</p><h2 id="coordinator-requests-title">Review and manage</h2></div>
+          <div className="board-section-actions">
+            <button className="button button-primary" type="button" onClick={() => setShowPhoneForm((open) => !open)}>
+              {showPhoneForm ? "Close phone form" : "Record phone request"}
+            </button>
+          </div>
+        </div>
+
+        {showPhoneForm && (
+          <form className="phone-request-form" onSubmit={(event) => void createPhoneRequest(event)}>
+            <div className="form-section-heading">
+              <span className="form-step">☎</span>
+              <div><h2>Record a request by phone</h2><p>Enter the information provided by the caller. It will start as pending review.</p></div>
+            </div>
+            <label className="form-field"><span>Title <b>*</b></span><input required minLength={2} maxLength={160} value={phoneTitle} onChange={(event) => setPhoneTitle(event.target.value)} /></label>
+            <label className="form-field"><span>Description <b>*</b></span><textarea required rows={4} maxLength={10000} value={phoneDescription} onChange={(event) => setPhoneDescription(event.target.value)} /></label>
+            <div className="form-field-row">
+              <label className="form-field"><span>Volunteers needed <b>*</b></span><input type="number" required min={1} max={1000} value={phoneCount} onChange={(event) => setPhoneCount(event.target.value)} /></label>
+              <label className="form-field"><span>Type of help <small>(optional)</small></span><select value={phoneNeedType} onChange={(event) => setPhoneNeedType(event.target.value)}><option value="">Not set</option>{NEED_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            </div>
+            <label className="form-field"><span>Address, landmark, or locality {!phoneCoordinates && <b>*</b>}</span><textarea required={!phoneCoordinates} rows={2} maxLength={2000} value={phoneLocation} onChange={(event) => setPhoneLocation(event.target.value)} placeholder="Enter the location provided by the caller" /></label>
+            <LocationMap
+              interactive
+              coordinates={phoneCoordinates}
+              onChange={setPhoneCoordinates}
+              searchQuery={phoneLocation}
+              onSelectLabel={(label) => {
+                if (!phoneLocation.trim()) setPhoneLocation(label);
+              }}
+              label="Pin caller location on the map"
+              height={230}
+            />
+            <label className="form-field"><span>Callback phone <small>(optional)</small></span><input type="tel" maxLength={32} value={phoneCallback} onChange={(event) => setPhoneCallback(event.target.value)} /></label>
+            <fieldset className="skill-picker"><legend>Suggested skills <small>(optional)</small></legend><div className="skill-options">{skills.map((skill) => <label className={phoneSkillIds.includes(skill.id) ? "skill-option selected" : "skill-option"} key={skill.id}><input type="checkbox" checked={phoneSkillIds.includes(skill.id)} onChange={() => togglePhoneSkill(skill.id)} /><span>{skill.name}</span></label>)}</div></fieldset>
+            {phoneError && <p className="form-submit-error management-action-error" role="alert">{phoneError}</p>}
+            <div className="request-submit-row"><p>Required fields are marked with <b>*</b>.</p><button className="button button-primary" type="submit" disabled={phoneSubmitting}>{phoneSubmitting ? "Saving…" : "Save phone request"}</button></div>
+          </form>
+        )}
         {loading ? <p className="board-empty" role="status">Loading organization requests…</p> : loadError ? <p className="board-empty">Requests could not be loaded.</p> : requests.length === 0 ? <p className="board-empty">No requests have been claimed or recorded by your organization yet.</p> : (
           <div className="coordinator-request-list">
             {requests.map((request) => (

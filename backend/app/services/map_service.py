@@ -41,6 +41,16 @@ class RouteSummary:
     provider_available: bool
 
 
+@dataclass(frozen=True)
+class RouteGeometry:
+    """Road-route polyline ([lat, lon] points) and summary from OSRM."""
+
+    coordinates: list[tuple[float, float]]
+    distance_km: float | None
+    duration_minutes: float | None
+    is_road_route: bool
+
+
 def search_places(
     query: str, *, limit: int = 5, bias_chennai: bool = True
 ) -> GeocodeSearchResult:
@@ -96,40 +106,41 @@ def geocode_best(query: str) -> GeocodingCandidate | None:
     return search.results[0] if search.results else None
 
 
-def route_summary(
-    origin: tuple[float, float], destination: tuple[float, float]
-) -> RouteSummary:
-    """Compute road-route distance in kilometers and duration in minutes via OSRM."""
+def _fetch_osrm_first_route(
+    origin: tuple[float, float],
+    destination: tuple[float, float],
+    *,
+    overview: str,
+    geometries: str | None = None,
+) -> tuple[dict | None, bool]:
+    """Query OSRM driving route API and return (first_route_dict, provider_available)."""
     o_lat, o_lon = origin
     d_lat, d_lon = destination
     coords = f"{o_lon},{o_lat};{d_lon},{d_lat}"
+    params: dict[str, str] = {"overview": overview}
+    if geometries is not None:
+        params["geometries"] = geometries
+
     try:
         with httpx.Client(timeout=MAP_SERVICE_TIMEOUT_SECONDS) as client:
             response = client.get(
                 f"{OSRM_BASE_URL}/route/v1/driving/{coords}",
-                params={"overview": "false"},
+                params=params,
             )
             response.raise_for_status()
             payload = response.json()
     except (httpx.HTTPError, ValueError):
-        return RouteSummary(
-            distance_km=None, duration_minutes=None, provider_available=False
-        )
+        return None, False
 
     routes = payload.get("routes") if isinstance(payload, dict) else None
-    if not isinstance(routes, list) or not routes:
-        return RouteSummary(
-            distance_km=None, duration_minutes=None, provider_available=True
-        )
+    if not isinstance(routes, list) or not routes or not isinstance(routes[0], dict):
+        return None, True
+    return routes[0], True
 
-    first = routes[0]
-    if not isinstance(first, dict):
-        return RouteSummary(
-            distance_km=None, duration_minutes=None, provider_available=True
-        )
 
-    distance_meters = first.get("distance")
-    duration_seconds = first.get("duration")
+def _extract_distance_and_duration(first_route: dict) -> tuple[float | None, float | None]:
+    distance_meters = first_route.get("distance")
+    duration_seconds = first_route.get("duration")
     distance_km = (
         round(float(distance_meters) / 1000.0, 2)
         if isinstance(distance_meters, (int, float))
@@ -140,10 +151,63 @@ def route_summary(
         if isinstance(duration_seconds, (int, float))
         else None
     )
+    return distance_km, duration_minutes
+
+
+def route_summary(
+    origin: tuple[float, float], destination: tuple[float, float]
+) -> RouteSummary:
+    """Compute road-route distance in kilometers and duration in minutes via OSRM."""
+    first, provider_available = _fetch_osrm_first_route(
+        origin, destination, overview="false"
+    )
+    if first is None:
+        return RouteSummary(
+            distance_km=None, duration_minutes=None, provider_available=provider_available
+        )
+
+    distance_km, duration_minutes = _extract_distance_and_duration(first)
     return RouteSummary(
         distance_km=distance_km,
         duration_minutes=duration_minutes,
         provider_available=True,
+    )
+
+
+def route_geometry(
+    origin: tuple[float, float], destination: tuple[float, float]
+) -> RouteGeometry:
+    """Return OSRM driving route polyline ([lat, lon]) with straight-line fallback."""
+    first, _ = _fetch_osrm_first_route(
+        origin, destination, overview="full", geometries="geojson"
+    )
+    if first is not None:
+        geometry = first.get("geometry")
+        raw_coords = geometry.get("coordinates") if isinstance(geometry, dict) else None
+        points: list[tuple[float, float]] = []
+        if isinstance(raw_coords, list):
+            for pair in raw_coords:
+                if (
+                    isinstance(pair, list)
+                    and len(pair) >= 2
+                    and isinstance(pair[0], (int, float))
+                    and isinstance(pair[1], (int, float))
+                ):
+                    points.append((float(pair[1]), float(pair[0])))
+        if len(points) >= 2:
+            distance_km, duration_minutes = _extract_distance_and_duration(first)
+            return RouteGeometry(
+                coordinates=points,
+                distance_km=distance_km,
+                duration_minutes=duration_minutes,
+                is_road_route=True,
+            )
+
+    return RouteGeometry(
+        coordinates=[origin, destination],
+        distance_km=None,
+        duration_minutes=None,
+        is_road_route=False,
     )
 
 

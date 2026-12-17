@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
-import { LocationMap, OverviewMap } from "../components/LocationMap";
-import type { MapMarkerItem } from "../components/LocationMap";
+import { CoordinatorHeader } from "../components/CoordinatorHeader";
+import { LocationMap } from "../components/LocationMap";
 
 type RequestSummary = {
   id: string;
@@ -126,7 +125,7 @@ function RequestCard({
 }
 
 export default function CoordinatorRequestBoardPage() {
-  const { account, token } = useAuth();
+  const { token } = useAuth();
   const [available, setAvailable] = useState<RequestSummary[]>([]);
   const [owned, setOwned] = useState<RequestSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -135,33 +134,9 @@ export default function CoordinatorRequestBoardPage() {
   const [notice, setNotice] = useState("");
   const [claimingId, setClaimingId] = useState("");
   const [newRequestCount, setNewRequestCount] = useState(0);
-  const [showOverviewMap, setShowOverviewMap] = useState(false);
   const centralRequestsHeading = useRef<HTMLDivElement>(null);
   const knownRequestIds = useRef<Set<string>>(new Set());
   const initialLoadComplete = useRef(false);
-
-  const overviewMarkers: MapMarkerItem[] = [
-    ...available
-      .filter((r) => r.latitude !== null && r.longitude !== null)
-      .map((r) => ({
-        id: r.id,
-        title: r.title,
-        subtitle: `Shared pool${r.location_text ? ` • ${r.location_text}` : ""}`,
-        latitude: r.latitude!,
-        longitude: r.longitude!,
-        tone: (r.urgency === "high" ? "urgent" : "secondary") as MapMarkerItem["tone"],
-      })),
-    ...owned
-      .filter((r) => r.latitude !== null && r.longitude !== null)
-      .map((r) => ({
-        id: r.id,
-        title: r.title,
-        subtitle: `${STATUS_LABELS[r.status] ?? formatLabel(r.status)}${r.location_text ? ` • ${r.location_text}` : ""}`,
-        latitude: r.latitude!,
-        longitude: r.longitude!,
-        tone: (r.urgency === "high" ? "urgent" : "primary") as MapMarkerItem["tone"],
-      })),
-  ];
 
   const loadRequests = useCallback(async (silent = false) => {
     if (!token) return;
@@ -240,31 +215,7 @@ export default function CoordinatorRequestBoardPage() {
 
   return (
     <div className="coordinator-board">
-      <header className="board-heading">
-
-        <div className="board-header-actions">
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={() => setShowOverviewMap((open) => !open)}
-          >
-            {showOverviewMap ? "Hide map" : `Map overview (${overviewMarkers.length})`}
-          </button>
-          <Link className="button button-secondary" to="/coordinator/volunteers">Manage volunteers</Link>
-          <Link className="button button-primary" to="/coordinator/requests">Manage requests</Link>
-          <div className="board-coordinator-chip"><span className="board-chip-dot" />{account?.email}</div>
-        </div>
-      </header>
-
-      {showOverviewMap && (
-        <section className="board-section" aria-label="Request locations overview map">
-          <OverviewMap
-            markers={overviewMarkers}
-            label="Chennai requests overview map"
-            emptyMessage="None of the active requests have map coordinates yet."
-          />
-        </section>
-      )}
+      <CoordinatorHeader activeSection="dashboard" />
 
       {error && (
         <div className="board-alert board-alert-error" role="alert">

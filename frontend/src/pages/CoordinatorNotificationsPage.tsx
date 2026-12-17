@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { CoordinatorHeader } from "../components/CoordinatorHeader";
 
 type Notification = {
   id: string;
@@ -62,14 +63,7 @@ export default function CoordinatorNotificationsPage() {
 
   return (
     <div className="coordinator-board notifications-page">
-      <header className="board-heading">
-        <div>
-          <p className="eyebrow">Coordinator workspace</p>
-          <h1>Notifications</h1>
-          <p>Updates when public requests are available for your organization to claim.</p>
-        </div>
-        <Link className="button button-secondary" to="/coordinator">Request board</Link>
-      </header>
+      <CoordinatorHeader activeSection="notifications" />
 
       {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
       {error && <div className="board-alert board-alert-error" role="alert"><span>{error}</span><button className="text-button" type="button" onClick={() => void loadNotifications()}>Try again</button></div>}

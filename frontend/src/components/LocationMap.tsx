@@ -9,7 +9,7 @@ export type Coordinates = {
   longitude: number;
 };
 
-export type MapMarkerTone = "primary" | "secondary" | "urgent" | "muted";
+export type MapMarkerTone = "primary" | "secondary" | "urgent" | "muted" | "volunteer";
 
 export type MapMarkerItem = {
   id: string;
@@ -18,6 +18,14 @@ export type MapMarkerItem = {
   latitude: number;
   longitude: number;
   tone?: MapMarkerTone;
+};
+
+export type MapConnectionItem = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  coordinates: [number, number][];
+  isRoadRoute?: boolean;
 };
 
 type GeocodeCandidate = {
@@ -349,11 +357,13 @@ export function LocationMap({
 
 export function OverviewMap({
   markers,
+  connections = [],
   label = "Overview map",
   emptyMessage = "No pinned locations are available to show on the map yet.",
   height = 320,
 }: {
   markers: MapMarkerItem[];
+  connections?: MapConnectionItem[];
   label?: string;
   emptyMessage?: string;
   height?: number;
@@ -361,6 +371,7 @@ export function OverviewMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const routeLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const [tileWarning, setTileWarning] = useState(false);
 
   useEffect(() => {
@@ -381,16 +392,20 @@ export function OverviewMap({
     tiles.on("load", () => setTileWarning(false));
     tiles.addTo(map);
 
+    const routeGroup = L.layerGroup().addTo(map);
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;
+    routeLayerGroupRef.current = routeGroup;
     layerGroupRef.current = group;
 
     const rafId = window.requestAnimationFrame(() => map.invalidateSize());
     return () => {
       window.cancelAnimationFrame(rafId);
+      routeGroup.clearLayers();
       group.clearLayers();
       map.remove();
       mapRef.current = null;
+      routeLayerGroupRef.current = null;
       layerGroupRef.current = null;
     };
   }, []);
@@ -424,6 +439,26 @@ export function OverviewMap({
     }
   }, [markers]);
 
+  useEffect(() => {
+    const routeGroup = routeLayerGroupRef.current;
+    if (!routeGroup) return;
+
+    routeGroup.clearLayers();
+    for (const connection of connections) {
+      if (connection.coordinates.length < 2) continue;
+      const line = L.polyline(connection.coordinates, {
+        color: "#2563EB",
+        weight: 4,
+        opacity: 0.85,
+        dashArray: "2, 8",
+        lineCap: "round",
+        lineJoin: "round",
+      });
+      line.bindPopup(buildPopupElement(connection.title, connection.subtitle));
+      line.addTo(routeGroup);
+    }
+  }, [connections]);
+
   return (
     <div className="qc-map-shell qc-map-overview">
       <div
@@ -436,7 +471,11 @@ export function OverviewMap({
       <div className="qc-map-footer">
         <span className="qc-map-coords">
           {markers.length > 0
-            ? `Showing ${markers.length} pinned ${markers.length === 1 ? "location" : "locations"} on OpenStreetMap`
+            ? `Showing ${markers.length} pinned ${markers.length === 1 ? "location" : "locations"}${
+                connections.length > 0
+                  ? ` and ${connections.length} active volunteer ${connections.length === 1 ? "route" : "routes"}`
+                  : ""
+              }`
             : emptyMessage}
         </span>
       </div>
