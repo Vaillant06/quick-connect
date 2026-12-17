@@ -30,7 +30,6 @@ type VolunteerForm = {
   email: string;
   password: string;
   skill_ids: string[];
-  is_available: boolean;
 };
 
 const emptyForm = (): VolunteerForm => ({
@@ -43,7 +42,6 @@ const emptyForm = (): VolunteerForm => ({
   email: "",
   password: "",
   skill_ids: [],
-  is_available: true,
 });
 
 function localDateValue(date: Date) {
@@ -69,7 +67,6 @@ export default function CoordinatorVolunteerManagementPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<VolunteerForm>(emptyForm);
   const [saving, setSaving] = useState(false);
-  const [savingAvailabilityId, setSavingAvailabilityId] = useState("");
   const [expandedMapId, setExpandedMapId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
@@ -134,7 +131,6 @@ export default function CoordinatorVolunteerManagementPage() {
       email: volunteer.email,
       password: "",
       skill_ids: [...volunteer.skill_ids],
-      is_available: volunteer.is_available,
     });
     setFormError("");
     setShowForm(true);
@@ -163,7 +159,6 @@ export default function CoordinatorVolunteerManagementPage() {
       longitude: form.longitude,
       email: form.email.trim(),
       skill_ids: form.skill_ids,
-      is_available: form.is_available,
     };
     try {
       if (editingId) {
@@ -182,23 +177,6 @@ export default function CoordinatorVolunteerManagementPage() {
       setFormError(reason instanceof Error ? reason.message : "Volunteer details could not be saved.");
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function toggleAvailability(volunteer: Volunteer) {
-    if (!token) return;
-    setSavingAvailabilityId(volunteer.id);
-    setNotice("");
-    try {
-      const updated = await apiClient.patch<Volunteer>(`/coordinator/volunteers/${volunteer.id}`, {
-        is_available: !volunteer.is_available,
-      }, token);
-      setVolunteers((current) => current.map((item) => item.id === updated.id ? updated : item));
-      setNotice(`${updated.name} is now ${updated.is_available ? "available" : "unavailable"}.`);
-    } catch (reason) {
-      setLoadError(reason instanceof Error ? reason.message : "Availability could not be updated.");
-    } finally {
-      setSavingAvailabilityId("");
     }
   }
 
@@ -240,14 +218,13 @@ export default function CoordinatorVolunteerManagementPage() {
               }}
               label="Pin volunteer origin location on map"
               height={230}
-              tone={form.is_available ? "volunteer" : "muted"}
+              tone="volunteer"
             />
           </div>
           <fieldset className="skill-picker volunteer-skill-picker">
             <legend>Volunteer skills <small>(select all that apply)</small></legend>
             {skills.length ? <div className="skill-options">{skills.map((skill) => <label className={form.skill_ids.includes(skill.id) ? "skill-option selected" : "skill-option"} key={skill.id}><input type="checkbox" checked={form.skill_ids.includes(skill.id)} onChange={() => toggleSkill(skill.id)} /><span>{skill.name}</span></label>)}</div> : <p className="field-hint">No skills are available. Add skills in the coordinator skill catalogue first.</p>}
           </fieldset>
-          <label className="availability-input"><input type="checkbox" checked={form.is_available} onChange={(event) => updateForm("is_available", event.target.checked)} /><span>Available for assignments</span></label>
           {formError && <p className="form-submit-error management-action-error" role="alert">{formError}</p>}
           <div className="request-submit-row"><p><b>*</b> Required fields</p><div className="volunteer-form-actions"><button className="button button-secondary" type="button" onClick={closeForm} disabled={saving}>Close</button><button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : editingId ? "Save changes" : "Register volunteer"}</button></div></div>
         </form>
@@ -255,7 +232,7 @@ export default function CoordinatorVolunteerManagementPage() {
 
       <section className="board-section" aria-labelledby="volunteer-list-title">
         <div className="board-section-heading">
-          <div><p className="eyebrow">Your organization</p><h2 id="volunteer-list-title">Registered volunteers</h2></div>
+          <div><h2 id="volunteer-list-title">Registered volunteers</h2></div>
           <div className="board-section-actions">
             <button className="button button-primary" type="button" onClick={startCreate}>Create volunteer</button>
             {/* <span className="board-count">{volunteers.length}</span> */}
@@ -303,9 +280,6 @@ export default function CoordinatorVolunteerManagementPage() {
                   </dl>
                   <div className="volunteer-card-actions">
                     <button className="button button-secondary" type="button" onClick={() => startEdit(volunteer)}>Edit details</button>
-                    <button className="text-button" type="button" disabled={savingAvailabilityId === volunteer.id} onClick={() => void toggleAvailability(volunteer)}>
-                      {savingAvailabilityId === volunteer.id ? "Updating…" : volunteer.is_available ? "Mark unavailable" : "Mark available"}
-                    </button>
                   </div>
                 </article>
               );

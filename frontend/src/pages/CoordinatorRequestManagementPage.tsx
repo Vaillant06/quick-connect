@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent } from "react";
 import { apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import { CoordinatorHeader } from "../components/CoordinatorHeader";
 import { LocationMap } from "../components/LocationMap";
 import type { Coordinates } from "../components/LocationMap";
 import { MatchingPanel } from "../components/MatchingPanel";
+import { PhoneRequestModal } from "../components/PhoneRequestModal";
 
 type Skill = { id: string; name: string };
 type CoordinatorRequest = {
@@ -28,16 +28,6 @@ type CoordinatorRequest = {
   verified_at: string | null;
   rejection_reason: string | null;
   cancellation_reason: string | null;
-};
-type MatchingQueueItem = {
-  priority_rank: number;
-  request_id: string;
-  title: string;
-  urgency: string | null;
-  need_type: string | null;
-  status: string;
-  requested_volunteer_count: number;
-  verified_at: string | null;
 };
 type NeedType = "healthcare" | "education" | "food" | "disaster_relief";
 type ActionState = { requestId: string; kind: "verify" | "reject" | "cancel" } | null;
@@ -66,7 +56,7 @@ function formatLabel(value: string) {
 }
 
 function statusClass(status: string) {
-  if (status === "pending") return "status-new-request";
+  if (status === "pending") return "status-pending-review";
   if (["ready_for_matching", "matched", "accepted"].includes(status)) return "status-pending-acceptance";
   if (status === "in_progress") return "status-in-progress";
   if (status === "completed") return "status-completed";
@@ -75,13 +65,10 @@ function statusClass(status: string) {
 
 function CoordinatorRequestCard({
   request,
-  token,
   skills,
   action,
-  matchingPriority,
   matchingOpen,
   onToggleMatching,
-  onRefreshData,
   onAction,
   onCloseAction,
   onNeedTypeChange,
@@ -99,13 +86,10 @@ function CoordinatorRequestCard({
   error,
 }: {
   request: CoordinatorRequest;
-  token: string;
   skills: Skill[];
   action: ActionState;
-  matchingPriority: number | null;
   matchingOpen: boolean;
   onToggleMatching: (requestId: string) => void;
-  onRefreshData: () => Promise<void>;
   onAction: (kind: "verify" | "reject" | "cancel", request: CoordinatorRequest) => void;
   onCloseAction: () => void;
   onNeedTypeChange: (value: NeedType) => void;
@@ -123,36 +107,54 @@ function CoordinatorRequestCard({
   error: string;
 }) {
   const [showMap, setShowMap] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const hasCoordinates = request.latitude !== null && request.longitude !== null;
   const isPending = request.status === "pending";
   const isOpen = OPEN_STATUSES.has(request.status);
   const canMatch = ["ready_for_matching", "matched"].includes(request.status);
   const hasAssignmentsView = ["accepted", "in_progress"].includes(request.status);
+  const canViewMatchedVolunteers = ["matched", "accepted", "in_progress"].includes(request.status);
   const activeAction = action?.requestId === request.id ? action.kind : null;
   const skillNames = request.required_skill_names.length
     ? request.required_skill_names
     : request.suggested_skill_names;
 
   return (
-    <article className="coordinator-request-card management-request-card">
+    <article className={`coordinator-request-card management-request-card${expanded ? " expanded" : ""}`}>
       <div className="coordinator-request-topline">
-        <span className={`status-badge ${statusClass(request.status)}`}>
-          {STATUS_LABELS[request.status] ?? formatLabel(request.status)}
-        </span>
+        {canViewMatchedVolunteers ? (
+          <button
+            className={`status-badge request-status-action ${statusClass(request.status)}`}
+            type="button"
+            aria-label={`View matched volunteers for ${request.title}`}
+            onClick={() => onToggleMatching(request.id)}
+          >
+            {STATUS_LABELS[request.status] ?? formatLabel(request.status)}
+          </button>
+        ) : (
+          <span className={`status-badge ${statusClass(request.status)}`}>
+            {STATUS_LABELS[request.status] ?? formatLabel(request.status)}
+          </span>
+        )}
         {request.urgency && (
           <span className={`status-badge ${request.urgency === "high" ? "status-urgent" : "status-pending-acceptance"}`}>
             {formatLabel(request.urgency)} urgency
           </span>
         )}
-        {matchingPriority !== null && (
-          <span className="status-badge qc-priority-badge">
-            Queue #{matchingPriority}
-          </span>
-        )}
         <time dateTime={request.created_at}>{new Date(request.created_at).toLocaleString()}</time>
+        <button
+          className={`request-expand-toggle${expanded ? " expanded" : ""}`}
+          type="button"
+          aria-label={`${expanded ? "Collapse" : "Expand"} details for ${request.title}`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <span aria-hidden="true">⌄</span>
+        </button>
       </div>
       <h3>{request.title}</h3>
       <p className="coordinator-request-description">{request.description}</p>
+      <div className="request-expanded-content" hidden={!expanded}>
       <dl className="coordinator-request-details">
         <div><dt>Type of help</dt><dd>{request.need_type ? formatLabel(request.need_type) : "Not set"}</dd></div>
         <div><dt>Volunteers needed</dt><dd>{request.requested_volunteer_count}</dd></div>
@@ -201,26 +203,15 @@ function CoordinatorRequestCard({
             type="button"
             onClick={() => onToggleMatching(request.id)}
           >
-            {matchingOpen
-              ? "Hide matching"
-              : canMatch
-                ? request.status === "ready_for_matching"
-                  ? "Match volunteers"
-                  : "Manage matching"
-                : "View assignments"}
+            {request.status === "ready_for_matching"
+              ? "Match volunteers"
+              : matchingOpen
+                ? "Matched volunteers open"
+                : "Matched volunteers"}
           </button>
         )}
         {isOpen && <button className="text-button cancel-request-action" type="button" onClick={() => onAction("cancel", request)}>Cancel request</button>}
       </div>
-
-      {matchingOpen && (
-        <MatchingPanel
-          requestId={request.id}
-          token={token}
-          onUpdated={onRefreshData}
-          onClose={() => onToggleMatching(request.id)}
-        />
-      )}
 
       {activeAction && (
         <div className="request-action-panel">
@@ -291,6 +282,7 @@ function CoordinatorRequestCard({
           </div>
         </div>
       )}
+      </div>
     </article>
   );
 }
@@ -298,7 +290,6 @@ function CoordinatorRequestCard({
 export default function CoordinatorRequestManagementPage() {
   const { token } = useAuth();
   const [requests, setRequests] = useState<CoordinatorRequest[]>([]);
-  const [matchingQueue, setMatchingQueue] = useState<MatchingQueueItem[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -313,34 +304,20 @@ export default function CoordinatorRequestManagementPage() {
   const [verifyCoordinates, setVerifyCoordinates] = useState<Coordinates | null>(null);
   const [actionReason, setActionReason] = useState("");
   const [showPhoneForm, setShowPhoneForm] = useState(false);
-  const [phoneSubmitting, setPhoneSubmitting] = useState(false);
-  const [phoneError, setPhoneError] = useState("");
-  const [phoneTitle, setPhoneTitle] = useState("");
-  const [phoneDescription, setPhoneDescription] = useState("");
-  const [phoneCount, setPhoneCount] = useState("1");
-  const [phoneNeedType, setPhoneNeedType] = useState("");
-  const [phoneSkillIds, setPhoneSkillIds] = useState<string[]>([]);
-  const [phoneLocation, setPhoneLocation] = useState("");
-  const [phoneCoordinates, setPhoneCoordinates] = useState<Coordinates | null>(null);
-  const [phoneCallback, setPhoneCallback] = useState("");
 
-  const queueRankById = new Map(
-    matchingQueue.map((item) => [item.request_id, item.priority_rank]),
-  );
+  const matchingRequest = requests.find((request) => request.id === matchingRequestId) ?? null;
 
   const loadData = useCallback(async () => {
     if (!token) return;
     setLoading(true);
     setLoadError("");
     try {
-      const [requestList, skillList, queueList] = await Promise.all([
+      const [requestList, skillList] = await Promise.all([
         apiClient.get<CoordinatorRequest[]>("/coordinator/requests", token),
         apiClient.get<Skill[]>("/coordinator/skills", token),
-        apiClient.get<MatchingQueueItem[]>("/coordinator/matching/queue", token),
       ]);
       setRequests(requestList);
       setSkills(skillList);
-      setMatchingQueue(queueList);
     } catch (reason) {
       setLoadError(reason instanceof Error ? reason.message : "Could not load coordinator data.");
     } finally {
@@ -348,9 +325,31 @@ export default function CoordinatorRequestManagementPage() {
     }
   }, [token]);
 
+  const closePhoneRequestModal = useCallback(() => setShowPhoneForm(false), []);
+  const handlePhoneRequestCreated = useCallback(async () => {
+    setNotice("Phone request recorded as pending review.");
+    await loadData();
+  }, [loadData]);
+
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!matchingRequestId) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMatchingRequestId(null);
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [matchingRequestId]);
 
   function openAction(kind: "verify" | "reject" | "cancel", request: CoordinatorRequest) {
     if (action?.requestId === request.id && action.kind === kind) {
@@ -419,51 +418,6 @@ export default function CoordinatorRequestManagementPage() {
     }
   }
 
-  function togglePhoneSkill(skillId: string) {
-    setPhoneSkillIds((current) => current.includes(skillId)
-      ? current.filter((id) => id !== skillId)
-      : [...current, skillId]);
-  }
-
-  async function createPhoneRequest(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!token) return;
-    if (!phoneLocation.trim() && !phoneCoordinates) {
-      setPhoneError("Enter an address, landmark, or locality, or pin a location on the map.");
-      return;
-    }
-    setPhoneError("");
-    setPhoneSubmitting(true);
-    try {
-      await apiClient.post<CoordinatorRequest>("/coordinator/requests", {
-        title: phoneTitle.trim(),
-        description: phoneDescription.trim(),
-        requested_volunteer_count: Number(phoneCount),
-        need_type: phoneNeedType || null,
-        suggested_skill_ids: phoneSkillIds,
-        location_text: phoneLocation.trim() || null,
-        callback_phone: phoneCallback.trim() || null,
-        latitude: phoneCoordinates?.latitude ?? null,
-        longitude: phoneCoordinates?.longitude ?? null,
-      }, token);
-      setPhoneTitle("");
-      setPhoneDescription("");
-      setPhoneCount("1");
-      setPhoneNeedType("");
-      setPhoneSkillIds([]);
-      setPhoneLocation("");
-      setPhoneCoordinates(null);
-      setPhoneCallback("");
-      setShowPhoneForm(false);
-      setNotice("Phone request recorded as pending review.");
-      await loadData();
-    } catch (reason) {
-      setPhoneError(reason instanceof Error ? reason.message : "The phone request could not be saved.");
-    } finally {
-      setPhoneSubmitting(false);
-    }
-  }
-
   return (
     <div className="coordinator-board coordinator-management">
       <CoordinatorHeader activeSection="requests" />
@@ -471,93 +425,27 @@ export default function CoordinatorRequestManagementPage() {
       {notice && <p className="board-alert board-alert-success" role="status">{notice}</p>}
       {loadError && <div className="board-alert board-alert-error" role="alert"><span>{loadError}</span><button className="text-button" type="button" onClick={() => void loadData()}>Try again</button></div>}
 
-      {matchingQueue.length > 0 && (
-        <section className="board-section qc-queue-section" aria-labelledby="matching-queue-title">
-          <div className="board-section-heading">
-            <div>
-              <p className="eyebrow">Urgency &amp; FIFO order</p>
-              <h2 id="matching-queue-title">Priority matching queue</h2>
-            </div>
-            <span className="board-count">{matchingQueue.length}</span>
-          </div>
-          <div className="qc-queue-list">
-            {matchingQueue.map((item) => (
-              <div className="qc-queue-item" key={item.request_id}>
-                <div>
-                  <span className="qc-candidate-rank">#{item.priority_rank}</span>
-                  <strong>{item.title}</strong>
-                  <span className="qc-queue-meta">
-                    {item.urgency ? `${formatLabel(item.urgency)} urgency` : "Standard"} •{" "}
-                    {STATUS_LABELS[item.status] ?? formatLabel(item.status)} •{" "}
-                    {item.requested_volunteer_count} needed
-                  </span>
-                </div>
-                <button
-                  className="button button-secondary qc-queue-btn"
-                  type="button"
-                  onClick={() => setMatchingRequestId(item.request_id)}
-                >
-                  Open matching
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       <section className="board-section" aria-labelledby="coordinator-requests-title">
         <div className="board-section-heading">
-          <div><p className="eyebrow">Organization requests</p><h2 id="coordinator-requests-title">Review and manage</h2></div>
+          <div><h2 id="coordinator-requests-title">Review and manage requests</h2></div>
           <div className="board-section-actions">
-            <button className="button button-primary" type="button" onClick={() => setShowPhoneForm((open) => !open)}>
-              {showPhoneForm ? "Close phone form" : "Record phone request"}
+            <button className="button button-primary" type="button" onClick={() => setShowPhoneForm(true)}>
+              Record phone request
             </button>
+            
           </div>
         </div>
 
-        {showPhoneForm && (
-          <form className="phone-request-form" onSubmit={(event) => void createPhoneRequest(event)}>
-            <div className="form-section-heading">
-              <span className="form-step">☎</span>
-              <div><h2>Record a request by phone</h2><p>Enter the information provided by the caller. It will start as pending review.</p></div>
-            </div>
-            <label className="form-field"><span>Title <b>*</b></span><input required minLength={2} maxLength={160} value={phoneTitle} onChange={(event) => setPhoneTitle(event.target.value)} /></label>
-            <label className="form-field"><span>Description <b>*</b></span><textarea required rows={4} maxLength={10000} value={phoneDescription} onChange={(event) => setPhoneDescription(event.target.value)} /></label>
-            <div className="form-field-row">
-              <label className="form-field"><span>Volunteers needed <b>*</b></span><input type="number" required min={1} max={1000} value={phoneCount} onChange={(event) => setPhoneCount(event.target.value)} /></label>
-              <label className="form-field"><span>Type of help <small>(optional)</small></span><select value={phoneNeedType} onChange={(event) => setPhoneNeedType(event.target.value)}><option value="">Not set</option>{NEED_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-            </div>
-            <label className="form-field"><span>Address, landmark, or locality {!phoneCoordinates && <b>*</b>}</span><textarea required={!phoneCoordinates} rows={2} maxLength={2000} value={phoneLocation} onChange={(event) => setPhoneLocation(event.target.value)} placeholder="Enter the location provided by the caller" /></label>
-            <LocationMap
-              interactive
-              coordinates={phoneCoordinates}
-              onChange={setPhoneCoordinates}
-              searchQuery={phoneLocation}
-              onSelectLabel={(label) => {
-                if (!phoneLocation.trim()) setPhoneLocation(label);
-              }}
-              label="Pin caller location on the map"
-              height={230}
-            />
-            <label className="form-field"><span>Callback phone <small>(optional)</small></span><input type="tel" maxLength={32} value={phoneCallback} onChange={(event) => setPhoneCallback(event.target.value)} /></label>
-            <fieldset className="skill-picker"><legend>Suggested skills <small>(optional)</small></legend><div className="skill-options">{skills.map((skill) => <label className={phoneSkillIds.includes(skill.id) ? "skill-option selected" : "skill-option"} key={skill.id}><input type="checkbox" checked={phoneSkillIds.includes(skill.id)} onChange={() => togglePhoneSkill(skill.id)} /><span>{skill.name}</span></label>)}</div></fieldset>
-            {phoneError && <p className="form-submit-error management-action-error" role="alert">{phoneError}</p>}
-            <div className="request-submit-row"><p>Required fields are marked with <b>*</b>.</p><button className="button button-primary" type="submit" disabled={phoneSubmitting}>{phoneSubmitting ? "Saving…" : "Save phone request"}</button></div>
-          </form>
-        )}
         {loading ? <p className="board-empty" role="status">Loading organization requests…</p> : loadError ? <p className="board-empty">Requests could not be loaded.</p> : requests.length === 0 ? <p className="board-empty">No requests have been claimed or recorded by your organization yet.</p> : (
-          <div className="coordinator-request-list">
+          <div className="coordinator-request-list scrollable-request-list">
             {requests.map((request) => (
               <CoordinatorRequestCard
                 key={request.id}
                 request={request}
-                token={token ?? ""}
                 skills={skills}
                 action={action}
-                matchingPriority={queueRankById.get(request.id) ?? null}
                 matchingOpen={matchingRequestId === request.id}
                 onToggleMatching={(id) => setMatchingRequestId((current) => (current === id ? null : id))}
-                onRefreshData={loadData}
                 onAction={openAction}
                 onCloseAction={() => { setAction(null); setActionReason(""); setActionError(""); setVerifyCoordinates(null); }}
                 onNeedTypeChange={setSelectedNeedType}
@@ -578,6 +466,37 @@ export default function CoordinatorRequestManagementPage() {
           </div>
         )}
       </section>
+
+      <PhoneRequestModal
+        open={showPhoneForm}
+        skills={skills}
+        onClose={closePhoneRequestModal}
+        onCreated={handlePhoneRequestCreated}
+      />
+
+      {matchingRequest && (
+        <div
+          className="qc-request-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setMatchingRequestId(null);
+          }}
+        >
+          <section className="qc-request-modal" role="dialog" aria-modal="true" aria-labelledby="matched-volunteers-title">
+            <header className="qc-request-modal-header">
+              <div>
+                <p className="eyebrow">Review and manage request</p>
+                <h2 id="matched-volunteers-title">{matchingRequest.title}</h2>
+              </div>
+              <button className="qc-request-modal-close" type="button" aria-label="Close dialog" onClick={() => setMatchingRequestId(null)}>×</button>
+            </header>
+            <MatchingPanel
+              requestId={matchingRequest.id}
+              token={token ?? ""}
+              onUpdated={loadData}
+            />
+          </section>
+        </div>
+      )}
     </div>
   );
 }

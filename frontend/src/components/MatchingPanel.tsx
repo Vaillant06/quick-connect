@@ -84,12 +84,10 @@ export function MatchingPanel({
   requestId,
   token,
   onUpdated,
-  onClose,
 }: {
   requestId: string;
   token: string;
   onUpdated: () => Promise<void> | void;
-  onClose: () => void;
 }) {
   const [preview, setPreview] = useState<MatchPreview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -199,13 +197,7 @@ export function MatchingPanel({
       <div className="qc-matching-header">
         <div>
           <h4>Volunteer matching &amp; recommendations</h4>
-          <p>
-            Scored using 40% skill fit, 40% road distance (km), and 20% relevant task experience.
-          </p>
         </div>
-        <button className="text-button" type="button" onClick={onClose}>
-          Close panel
-        </button>
       </div>
 
       {notice && (
@@ -251,7 +243,7 @@ export function MatchingPanel({
           {canInvite && (
             <div className="qc-matching-controls">
               <label className="form-field qc-batch-field">
-                <span>Invitation batch size (K)</span>
+                <span>Invitation batch size (k)</span>
                 <input
                   type="number"
                   min={1}
@@ -269,7 +261,7 @@ export function MatchingPanel({
                 {runningMatch
                   ? "Sending invitations…"
                   : preview.invitation_round === 0
-                    ? "Match & invite top K"
+                    ? "invite"
                     : "Invite next K candidates"}
               </button>
               <button
@@ -278,7 +270,7 @@ export function MatchingPanel({
                 disabled={runningMatch}
                 onClick={() => void loadPreview()}
               >
-                Refresh scores
+                Refresh
               </button>
             </div>
           )}
@@ -293,7 +285,7 @@ export function MatchingPanel({
                 </strong>
               </p>
               <label className="form-field">
-                <span>Reason (recorded for audit)</span>
+                <span>Reason</span>
                 <textarea
                   rows={2}
                   minLength={3}

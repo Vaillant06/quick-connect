@@ -64,7 +64,6 @@ class VolunteerUpdate(BaseModel):
     longitude: float | None = Field(default=None, ge=-180, le=180)
     email: str | None = Field(default=None, min_length=3, max_length=320)
     skill_ids: list[UUID] | None = None
-    is_available: bool | None = None
 
     @model_validator(mode="after")
     def check_coordinate_pair(self):
@@ -301,7 +300,7 @@ def update_volunteer(
         db.add_all([VolunteerSkill(user_account_id=account.id, skill_id=skill.id) for skill in skills])
 
     previous_address = profile.address
-    for field in ("name", "date_of_birth", "phone", "address", "is_available"):
+    for field in ("name", "date_of_birth", "phone", "address"):
         if field in changes:
             value = changes[field]
             setattr(profile, field, value.strip() if isinstance(value, str) else value)

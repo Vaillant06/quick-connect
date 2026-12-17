@@ -42,7 +42,7 @@ const NEED_TYPE_LABELS: Record<string, string> = {
 };
 
 function statusClass(status: string) {
-  if (status === "pending") return "status-new-request";
+  if (status === "pending") return "status-pending-review";
   if (["ready_for_matching", "matched", "accepted"].includes(status)) return "status-pending-acceptance";
   if (status === "in_progress") return "status-in-progress";
   if (status === "completed") return "status-completed";

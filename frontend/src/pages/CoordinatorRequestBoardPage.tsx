@@ -43,7 +43,7 @@ function formatLabel(value: string) {
 }
 
 function statusClass(status: string) {
-  if (status === "pending") return "status-new-request";
+  if (status === "pending") return "status-pending-review";
   if (["ready_for_matching", "matched", "accepted"].includes(status)) return "status-pending-acceptance";
   if (status === "in_progress") return "status-in-progress";
   if (status === "completed") return "status-completed";
@@ -52,16 +52,15 @@ function statusClass(status: string) {
 
 function RequestCard({
   request,
-  claimable = false,
   claiming,
   onClaim,
 }: {
   request: RequestSummary;
-  claimable?: boolean;
-  claiming?: boolean;
-  onClaim?: (requestId: string) => void;
+  claiming: boolean;
+  onClaim: (requestId: string) => void;
 }) {
   const [showMap, setShowMap] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const hasCoordinates = request.latitude !== null && request.longitude !== null;
 
   return (
@@ -76,50 +75,59 @@ function RequestCard({
           </span>
         )}
         <time dateTime={request.created_at}>{new Date(request.created_at).toLocaleString()}</time>
+        <button
+          className={`request-expand-toggle${expanded ? " expanded" : ""}`}
+          type="button"
+          aria-label={`${expanded ? "Collapse" : "Expand"} details for ${request.title}`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <span aria-hidden="true">⌄</span>
+        </button>
       </div>
       <h3>{request.title}</h3>
       <p className="coordinator-request-description">{request.description}</p>
-      <dl className="coordinator-request-details">
-        <div><dt>Type of help</dt><dd>{request.need_type ? NEED_TYPE_LABELS[request.need_type] ?? formatLabel(request.need_type) : "Not set"}</dd></div>
-        <div><dt>Volunteers needed</dt><dd>{request.requested_volunteer_count}</dd></div>
-        <div className="board-detail-wide"><dt>Location</dt><dd>
-          {request.location_text && <span>{request.location_text}</span>}
-          {hasCoordinates && (
-            <span className="board-coordinates">
-              Coordinates: {request.latitude}, {request.longitude}{" "}
-              <button
-                className="text-button qc-inline-map-toggle"
-                type="button"
-                onClick={() => setShowMap((open) => !open)}
-              >
-                {showMap ? "Hide map" : "View on map"}
-              </button>
-            </span>
-          )}
-          {showMap && hasCoordinates && (
-            <LocationMap
-              coordinates={{ latitude: request.latitude!, longitude: request.longitude! }}
-              label={request.title}
-              height={200}
-              showDirectionsLink
-              tone={request.urgency === "high" ? "urgent" : claimable ? "secondary" : "primary"}
-            />
-          )}
-          {!request.location_text && !hasCoordinates && <span>Location details unavailable</span>}
-        </dd></div>
-        <div className="board-detail-wide"><dt>Suggested skills</dt><dd>{request.suggested_skill_names.length ? request.suggested_skill_names.join(", ") : "None specified"}</dd></div>
-        <div className="board-detail-wide"><dt>Callback phone</dt><dd>
-          {request.callback_phone ? <a href={`tel:${request.callback_phone}`}>{request.callback_phone}</a> : "Not provided"}
-        </dd></div>
-      </dl>
-      {claimable && onClaim && (
+      <div className="request-expanded-content" hidden={!expanded}>
+        <dl className="coordinator-request-details">
+          <div><dt>Type of help</dt><dd>{request.need_type ? NEED_TYPE_LABELS[request.need_type] ?? formatLabel(request.need_type) : "Not set"}</dd></div>
+          <div><dt>Volunteers needed</dt><dd>{request.requested_volunteer_count}</dd></div>
+          <div className="board-detail-wide"><dt>Location</dt><dd>
+            {request.location_text && <span>{request.location_text}</span>}
+            {hasCoordinates && (
+              <span className="board-coordinates">
+                Coordinates: {request.latitude}, {request.longitude}{" "}
+                <button
+                  className="text-button qc-inline-map-toggle"
+                  type="button"
+                  onClick={() => setShowMap((open) => !open)}
+                >
+                  {showMap ? "Hide map" : "View on map"}
+                </button>
+              </span>
+            )}
+            {showMap && hasCoordinates && (
+              <LocationMap
+                coordinates={{ latitude: request.latitude!, longitude: request.longitude! }}
+                label={request.title}
+                height={200}
+                showDirectionsLink
+                tone={request.urgency === "high" ? "urgent" : "secondary"}
+              />
+            )}
+            {!request.location_text && !hasCoordinates && <span>Location details unavailable</span>}
+          </dd></div>
+          <div className="board-detail-wide"><dt>Suggested skills</dt><dd>{request.suggested_skill_names.length ? request.suggested_skill_names.join(", ") : "None specified"}</dd></div>
+          <div className="board-detail-wide"><dt>Callback phone</dt><dd>
+            {request.callback_phone ? <a href={`tel:${request.callback_phone}`}>{request.callback_phone}</a> : "Not provided"}
+          </dd></div>
+        </dl>
         <div className="coordinator-card-actions">
           <span>Claiming assigns this request to your organization.</span>
           <button className="button button-primary" type="button" disabled={claiming} onClick={() => onClaim(request.id)}>
             {claiming ? "Claiming…" : "Claim request"}
           </button>
         </div>
-      )}
+      </div>
     </article>
   );
 }
@@ -127,7 +135,6 @@ function RequestCard({
 export default function CoordinatorRequestBoardPage() {
   const { token } = useAuth();
   const [available, setAvailable] = useState<RequestSummary[]>([]);
-  const [owned, setOwned] = useState<RequestSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [claimError, setClaimError] = useState("");
@@ -145,10 +152,7 @@ export default function CoordinatorRequestBoardPage() {
       setError("");
     }
     try {
-      const [centralRequests, organizationRequests] = await Promise.all([
-        apiClient.get<RequestSummary[]>("/organizations/central-requests", token),
-        apiClient.get<RequestSummary[]>("/coordinator/requests", token),
-      ]);
+      const centralRequests = await apiClient.get<RequestSummary[]>("/organizations/central-requests", token);
       const currentIds = new Set(centralRequests.map((request) => request.id));
       if (initialLoadComplete.current) {
         const addedCount = [...currentIds].filter((id) => !knownRequestIds.current.has(id)).length;
@@ -158,7 +162,6 @@ export default function CoordinatorRequestBoardPage() {
       }
       knownRequestIds.current = currentIds;
       setAvailable(centralRequests);
-      setOwned(organizationRequests);
     } catch (reason) {
       if (!silent) setError(reason instanceof Error ? reason.message : "Could not load requests. Try again.");
     } finally {
@@ -233,32 +236,19 @@ export default function CoordinatorRequestBoardPage() {
 
       <section className="board-section" aria-labelledby="central-requests-title">
         <div className="board-section-heading">
-          <div ref={centralRequestsHeading}><p className="eyebrow">Shared requests</p><h2 id="central-requests-title">Available to claim</h2><p className="central-refresh-note">Updates automatically while this page is open.</p></div>
+          <div ref={centralRequestsHeading}><h2 id="central-requests-title">New Requests</h2></div>
           <span className="board-count">{available.length}</span>
         </div>
         {loading ? <p className="board-empty" role="status">Loading requests…</p> : available.length === 0 ? (
           <p className="board-empty">There are no public requests available right now.</p>
         ) : (
-          <div className="coordinator-request-list">
+          <div className="coordinator-request-list scrollable-request-list">
             {available.map((request) => (
-              <RequestCard key={request.id} request={request} claimable claiming={claimingId === request.id} onClaim={claimRequest} />
+              <RequestCard key={request.id} request={request} claiming={claimingId === request.id} onClaim={claimRequest} />
             ))}
           </div>
         )}
-      </section>
-
-      <section className="board-section" aria-labelledby="organization-requests-title">
-        <div className="board-section-heading">
-          <div><p className="eyebrow">Your organization</p><h2 id="organization-requests-title">Claimed and recorded requests</h2></div>
-          <span className="board-count">{owned.length}</span>
-        </div>
-        {loading ? <p className="board-empty" role="status">Loading requests…</p> : owned.length === 0 ? (
-          <p className="board-empty">Your organization doesn’t have any requests yet.</p>
-        ) : (
-          <div className="coordinator-request-list">
-            {owned.map((request) => <RequestCard key={request.id} request={request} />)}
-          </div>
-        )}
+        <small>Visit request section to view and manage claimed requests</small>
       </section>
     </div>
   );

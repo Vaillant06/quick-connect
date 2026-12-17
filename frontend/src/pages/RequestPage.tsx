@@ -320,7 +320,7 @@ export default function RequestPage() {
             {copied ? "Copied" : "Copy ID"}
           </button>
         </div>
-        <span className="status-badge status-new-request">Pending review</span>
+        <span className="status-badge status-pending-review">Pending review</span>
         <div className="result-actions">
           <Link className="button button-primary" to={`/track?id=${result.id}`}>Track this request</Link>
           <button className="button button-secondary" type="button" onClick={resetForm}>Submit another request</button>

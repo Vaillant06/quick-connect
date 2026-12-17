@@ -5,11 +5,12 @@ import { CoordinatorHeader } from "../components/CoordinatorHeader";
 import { buildRequestOverviewMarkers } from "../components/coordinatorMapMarkers";
 import type { RequestMarkerSource } from "../components/coordinatorMapMarkers";
 import { OverviewMap } from "../components/LocationMap";
-import type { MapConnectionItem, MapMarkerItem } from "../components/LocationMap";
+import type { AssignedVolunteerInfo, MapConnectionItem, MapMarkerItem } from "../components/LocationMap";
 
 type VolunteerMarkerSource = {
   id: string;
   name: string;
+  phone: string;
   address: string;
   latitude: number | null;
   longitude: number | null;
@@ -60,22 +61,27 @@ export default function CoordinatorMapPage() {
     const connectionsPromise = apiClient
       .get<AcceptedConnectionResponse[]>("/coordinator/map/connections", token)
       .then((items) => {
-        if (loadGenerationRef.current !== generation) return;
-        setConnections(
-          items.map((item) => ({
-            id: item.assignment_id,
-            title: `${item.volunteer_name} → ${item.request_title}`,
-            subtitle: formatConnectionSubtitle(item),
-            coordinates: item.coordinates,
-            isRoadRoute: item.is_road_route,
-          })),
-        );
+        if (loadGenerationRef.current === generation) {
+          setConnections(
+            items.map((item) => ({
+              id: item.assignment_id,
+              title: `${item.volunteer_name} → ${item.request_title}`,
+              subtitle: formatConnectionSubtitle(item),
+              coordinates: item.coordinates,
+              isRoadRoute: item.is_road_route,
+            })),
+          );
+        }
+        return items;
       })
       .catch(() => {
-        if (loadGenerationRef.current !== generation) return;
-        setConnections([]);
+        if (loadGenerationRef.current === generation) setConnections([]);
+        return [];
       });
 
+    let centralRequestsForMarkers: RequestMarkerSource[] = [];
+    let organizationRequestsForMarkers: RequestMarkerSource[] = [];
+    let volunteerMarkers: MapMarkerItem[] = [];
     try {
       const [centralRequests, organizationRequests, volunteers] = await Promise.all([
         apiClient.get<RequestMarkerSource[]>("/organizations/central-requests", token),
@@ -84,18 +90,21 @@ export default function CoordinatorMapPage() {
       ]);
       if (loadGenerationRef.current !== generation) return;
 
-      const requestMarkers = buildRequestOverviewMarkers(centralRequests, organizationRequests);
-      const volunteerMarkers: MapMarkerItem[] = volunteers
+      centralRequestsForMarkers = centralRequests;
+      organizationRequestsForMarkers = organizationRequests;
+      volunteerMarkers = volunteers
         .filter((v) => v.latitude !== null && v.longitude !== null)
         .map((v) => ({
           id: `volunteer-${v.id}`,
           title: v.name,
-          subtitle: `Volunteer • ${v.is_available ? "Available" : "Unavailable"} • ${v.address}`,
           latitude: v.latitude!,
           longitude: v.longitude!,
-          tone: v.is_available ? "volunteer" : "muted",
+          tone: "volunteer",
+          markerType: "volunteer",
+          isAvailable: v.is_available,
+          phone: v.phone,
         }));
-      setMarkers([...requestMarkers, ...volunteerMarkers]);
+      setMarkers([...buildRequestOverviewMarkers(centralRequests, organizationRequests), ...volunteerMarkers]);
     } catch (reason) {
       if (loadGenerationRef.current !== generation) return;
       setError(reason instanceof Error ? reason.message : "Could not load map locations.");
@@ -105,7 +114,29 @@ export default function CoordinatorMapPage() {
       }
     }
 
-    await connectionsPromise;
+    const activeConnections = await connectionsPromise;
+    if (loadGenerationRef.current !== generation) return;
+    const assignedVolunteersByRequest = new Map<string, AssignedVolunteerInfo[]>();
+    for (const connection of activeConnections) {
+      const assigned = assignedVolunteersByRequest.get(connection.request_id) ?? [];
+      const details: AssignedVolunteerInfo = {
+        name: connection.volunteer_name,
+        distanceKm: connection.distance_km,
+        isRoadRoute: connection.is_road_route,
+      };
+      const existingIndex = assigned.findIndex((volunteer) => volunteer.name === details.name);
+      if (existingIndex === -1) assigned.push(details);
+      else assigned[existingIndex] = details;
+      assignedVolunteersByRequest.set(connection.request_id, assigned);
+    }
+    setMarkers([
+      ...buildRequestOverviewMarkers(
+        centralRequestsForMarkers,
+        organizationRequestsForMarkers,
+        assignedVolunteersByRequest,
+      ),
+      ...volunteerMarkers,
+    ]);
   }, [token]);
 
   useEffect(() => {

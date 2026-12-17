@@ -9,7 +9,13 @@ export type Coordinates = {
   longitude: number;
 };
 
-export type MapMarkerTone = "primary" | "secondary" | "urgent" | "muted" | "volunteer";
+export type MapMarkerTone = "primary" | "secondary" | "urgent" | "muted" | "volunteer" | "shared" | "low" | "medium";
+
+export type AssignedVolunteerInfo = {
+  name: string;
+  distanceKm: number | null;
+  isRoadRoute: boolean;
+};
 
 export type MapMarkerItem = {
   id: string;
@@ -18,6 +24,10 @@ export type MapMarkerItem = {
   latitude: number;
   longitude: number;
   tone?: MapMarkerTone;
+  markerType?: "volunteer" | "request";
+  isAvailable?: boolean;
+  phone?: string;
+  assignedVolunteers?: AssignedVolunteerInfo[];
 };
 
 export type MapConnectionItem = {
@@ -50,26 +60,62 @@ function roundCoord(value: number): number {
   return Number(value.toFixed(6));
 }
 
-function createPinIcon(tone: MapMarkerTone): L.DivIcon {
+function createPinIcon(tone: MapMarkerTone, markerType?: MapMarkerItem["markerType"]): L.DivIcon {
+  const symbol = markerType === "volunteer"
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4.5 21v-2.2a7.5 7.5 0 0 1 15 0V21z"/></svg>'
+    : "<span></span>";
   return L.divIcon({
     className: "qc-map-pin-wrapper",
-    html: `<span class="qc-map-pin qc-map-pin-${tone}" aria-hidden="true"><span></span></span>`,
+    html: `<span class="qc-map-pin qc-map-pin-${tone}${markerType === "volunteer" ? " qc-map-pin-person" : ""}" aria-hidden="true">${symbol}</span>`,
     iconSize: [28, 36],
     iconAnchor: [14, 34],
     popupAnchor: [0, -30],
   });
 }
 
-function buildPopupElement(title: string, subtitle?: string): HTMLElement {
+function buildPopupElement(item: MapMarkerItem | string, subtitle?: string): HTMLElement {
   const container = document.createElement("div");
   container.className = "qc-map-popup";
   const heading = document.createElement("strong");
+  const title = typeof item === "string" ? item : item.title;
   heading.textContent = title;
   container.appendChild(heading);
-  if (subtitle) {
+  if (typeof item !== "string" && item.markerType === "volunteer") {
+    const availability = document.createElement("p");
+    availability.className = `qc-map-popup-availability ${item.isAvailable ? "available" : "unavailable"}`;
+    const indicator = document.createElement("span");
+    indicator.setAttribute("aria-hidden", "true");
+    indicator.textContent = item.isAvailable ? "✓" : "×";
+    availability.append(indicator, document.createTextNode(item.isAvailable ? " Available" : " Unavailable"));
+    container.appendChild(availability);
+    if (item.phone) {
+      const phone = document.createElement("p");
+      phone.className = "qc-map-popup-phone";
+      const link = document.createElement("a");
+      link.href = `tel:${item.phone}`;
+      link.textContent = item.phone;
+      phone.appendChild(link);
+      container.appendChild(phone);
+    }
+  } else if (typeof item !== "string" && item.subtitle) {
+    const detail = document.createElement("p");
+    detail.textContent = item.subtitle;
+    container.appendChild(detail);
+  } else if (subtitle) {
     const detail = document.createElement("p");
     detail.textContent = subtitle;
     container.appendChild(detail);
+  }
+  if (typeof item !== "string" && item.assignedVolunteers?.length) {
+    for (const volunteer of item.assignedVolunteers) {
+      const assigned = document.createElement("p");
+      assigned.className = "qc-map-popup-assigned";
+      const distance = volunteer.distanceKm === null
+        ? ""
+        : ` · ${volunteer.distanceKm.toFixed(1)} km ${volunteer.isRoadRoute ? "road distance" : "direct distance"}`;
+      assigned.textContent = `Assigned to: ${volunteer.name}${distance}`;
+      container.appendChild(assigned);
+    }
   }
   return container;
 }
@@ -425,9 +471,9 @@ export function OverviewMap({
     for (const item of markers) {
       const latLng: [number, number] = [item.latitude, item.longitude];
       const marker = L.marker(latLng, {
-        icon: createPinIcon(item.tone ?? "primary"),
+        icon: createPinIcon(item.tone ?? "primary", item.markerType),
       });
-      marker.bindPopup(buildPopupElement(item.title, item.subtitle));
+      marker.bindPopup(buildPopupElement(item));
       marker.addTo(group);
       bounds.extend(latLng);
     }
@@ -468,6 +514,15 @@ export function OverviewMap({
         role="region"
         aria-label={label}
       />
+      <aside className="qc-map-legend" aria-label="Map legend">
+        <strong>Map key</strong>
+        <span><i className="qc-map-legend-person" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4.5 21v-2.2a7.5 7.5 0 0 1 15 0V21z"/></svg></i>Volunteer · ✓ / × status</span>
+        <span><i className="qc-map-legend-dot shared" aria-hidden="true" />Claimable request</span>
+        <span><i className="qc-map-legend-dot low" aria-hidden="true" />Low urgency</span>
+        <span><i className="qc-map-legend-dot medium" aria-hidden="true" />Medium urgency</span>
+        <span><i className="qc-map-legend-dot urgent" aria-hidden="true" />Urgent</span>
+        <span><i className="qc-map-legend-dot muted" aria-hidden="true" />Cancelled</span>
+      </aside>
       <div className="qc-map-footer">
         <span className="qc-map-coords">
           {markers.length > 0

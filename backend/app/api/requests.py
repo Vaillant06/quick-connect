@@ -19,6 +19,7 @@ from app.models import (
     Skill,
     UserAccount,
     VolunteerAssignment,
+    VolunteerProfile,
 )
 from app.services.notification_service import add_public_request_notifications, add_volunteer_notification
 from app.services.retention import audit_and_remove_operational_details
@@ -109,6 +110,7 @@ class CoordinatorRequestView(RequestView):
     cancellation_reason: str | None
     cancelled_by_account_id: UUID | None
     cancelled_at: datetime | None
+    assigned_volunteer_names: list[str]
 
 
 def request_view(db: Session, request: AssistanceRequest) -> RequestView:
@@ -152,6 +154,21 @@ def coordinator_request_view(
             .order_by(Skill.name)
         )
     )
+    assigned_volunteer_names = list(
+        db.scalars(
+            select(VolunteerProfile.name)
+            .join(
+                VolunteerAssignment,
+                VolunteerAssignment.volunteer_user_account_id
+                == VolunteerProfile.user_account_id,
+            )
+            .where(
+                VolunteerAssignment.request_id == request.id,
+                VolunteerAssignment.status.in_(("accepted", "in_progress", "completed")),
+            )
+            .order_by(VolunteerProfile.name)
+        )
+    )
     return CoordinatorRequestView(
         **base.model_dump(),
         claim_state=request.claim_state,
@@ -163,6 +180,7 @@ def coordinator_request_view(
         cancellation_reason=request.cancellation_reason,
         cancelled_by_account_id=request.cancelled_by_account_id,
         cancelled_at=request.cancelled_at,
+        assigned_volunteer_names=assigned_volunteer_names,
     )
 
 
