@@ -449,9 +449,9 @@ export default function RequestPage() {
           <div className="request-step-actions">
             {currentStep > 0 && <button className="button button-secondary" type="button" onClick={goToPreviousStep}>Back</button>}
             {currentStep < 2 ? (
-              <button className="button button-primary" type="button" onClick={goToNextStep}>Next</button>
+              <button key="next-step" className="button button-primary" type="button" onClick={goToNextStep}>Next</button>
             ) : (
-              <button className="button button-primary" type="submit" disabled={submitting}>
+              <button key="submit-request" className="button button-primary" type="submit" disabled={submitting}>
                 {submitting ? "Submitting request…" : "Submit request"}
               </button>
             )}
