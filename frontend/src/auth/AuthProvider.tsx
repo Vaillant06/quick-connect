@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiClient } from "../api/client";
-import type { Account, AccountRole } from "./types";
+import type { Account } from "./types";
 
 const SESSION_KEY = "quickconnect.session";
 
@@ -16,7 +16,7 @@ type AuthContextValue = {
   account: Account | null;
   token: string | null;
   isLoading: boolean;
-  login: (email: string, password: string, expectedRole: AccountRole) => Promise<Account>;
+  login: (email: string, password: string) => Promise<Account>;
   logout: () => Promise<void>;
 };
 
@@ -47,17 +47,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession, navigate]);
 
   const login = useCallback(
-    async (email: string, password: string, expectedRole: AccountRole) => {
+    async (email: string, password: string) => {
       const response = await apiClient.post<LoginResponse>("/auth/login", { email, password });
       const profile = await apiClient.get<Account>("/auth/me", response.access_token);
-      if (profile.role !== expectedRole) {
-        try {
-          await apiClient.post<void>("/auth/logout", undefined, response.access_token);
-        } catch {
-          // The mismatched session is not retained by the frontend.
-        }
-        throw new Error(`This account is registered as ${profile.role.replaceAll("_", " ")}.`);
-      }
       sessionStorage.setItem(SESSION_KEY, response.access_token);
       setToken(response.access_token);
       setAccount(profile);
