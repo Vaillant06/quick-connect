@@ -55,6 +55,25 @@ function displayDate(date: string) {
   return new Date(`${date}T00:00:00`).toLocaleDateString();
 }
 
+function MapMarkerIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+      <circle cx="12" cy="10" r="3" />
+    </svg>
+  );
+}
+
 export default function CoordinatorVolunteerManagementPage() {
   const { token } = useAuth();
   const [volunteers, setVolunteers] = useState<Volunteer[]>([]);
@@ -242,37 +261,45 @@ export default function CoordinatorVolunteerManagementPage() {
           <div className="volunteer-list">
             {volunteers.map((volunteer) => {
               const hasCoordinates = volunteer.latitude !== null && volunteer.longitude !== null;
-              const isMapOpen = expandedMapId === volunteer.id;
+              const canShowMap = hasCoordinates && volunteer.is_available;
+              const isMapOpen = canShowMap && expandedMapId === volunteer.id;
               return (
                 <article className="volunteer-card" key={volunteer.id}>
                   <div className="volunteer-card-heading">
                     <div className="volunteer-avatar" aria-hidden="true">{volunteer.name.trim().charAt(0).toUpperCase()}</div>
                     <div className="volunteer-identity"><h3>{volunteer.name}</h3><a href={`mailto:${volunteer.email}`}>{volunteer.email}</a></div>
-                    <span className={volunteer.is_available ? "availability-badge available" : "availability-badge unavailable"}>{volunteer.is_available ? "Available" : "Unavailable"}</span>
+                    <div className="volunteer-card-status">
+                      {canShowMap && (
+                        <button
+                          className={isMapOpen ? "volunteer-map-button active" : "volunteer-map-button"}
+                          type="button"
+                          aria-expanded={isMapOpen}
+                          aria-label={isMapOpen ? `Hide map for ${volunteer.name}` : `Show map for ${volunteer.name}`}
+                          onClick={() => setExpandedMapId(isMapOpen ? null : volunteer.id)}
+                        >
+                          <MapMarkerIcon size={15} />
+                          <span>{isMapOpen ? "Hide" : "Show"}</span>
+                        </button>
+                      )}
+                      <span className={volunteer.is_available ? "availability-badge available" : "availability-badge unavailable"}>{volunteer.is_available ? "Available" : "Unavailable"}</span>
+                    </div>
                   </div>
                   <dl className="volunteer-details">
                     <div><dt>Phone</dt><dd><a href={`tel:${volunteer.phone}`}>{volunteer.phone}</a></dd></div>
                     <div><dt>Date of birth</dt><dd>{displayDate(volunteer.date_of_birth)}</dd></div>
                     <div className="volunteer-address"><dt>Address</dt><dd>
-                      <span>{volunteer.address}</span>
+                      <span className="volunteer-address-text">{volunteer.address}</span>
                       {hasCoordinates && (
                         <span className="board-coordinates">
-                          Coordinates: {volunteer.latitude}, {volunteer.longitude}{" "}
-                          <button
-                            className="text-button qc-inline-map-toggle"
-                            type="button"
-                            onClick={() => setExpandedMapId(isMapOpen ? null : volunteer.id)}
-                          >
-                            {isMapOpen ? "Hide map" : "View on map"}
-                          </button>
+                          Coordinates: {volunteer.latitude}, {volunteer.longitude}
                         </span>
                       )}
-                      {isMapOpen && hasCoordinates && (
+                      {isMapOpen && (
                         <LocationMap
                           coordinates={{ latitude: volunteer.latitude!, longitude: volunteer.longitude! }}
                           label={volunteer.name}
                           height={190}
-                          tone={volunteer.is_available ? "volunteer" : "muted"}
+                          tone="volunteer"
                         />
                       )}
                     </dd></div>

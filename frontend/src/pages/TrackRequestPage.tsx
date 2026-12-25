@@ -142,7 +142,7 @@ export default function TrackRequestPage() {
             <span className={`status-badge ${statusClass(request.status)}`}>
               {STATUS_LABELS[request.status] ?? formatLabel(request.status)}
             </span>
-            {request.urgency && (
+            {request.urgency && request.status !== "completed" && request.status !== "cancelled" && (
               <span className={`status-badge ${urgencyClass}`}>
                 {formatLabel(request.urgency)} urgency
               </span>

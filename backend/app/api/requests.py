@@ -13,6 +13,8 @@ from app.api.auth import get_db
 from app.api.coordinator import checked_skills, current_coordinator
 from app.models import (
     AssistanceRequest,
+    Organization,
+    OrganizationPhoneNumber,
     RequestPrivateDetails,
     RequestRequiredSkill,
     RequestSuggestedSkill,
@@ -72,6 +74,12 @@ class RequestView(BaseModel):
 class SkillView(BaseModel):
     id: UUID
     name: str
+
+
+class PublicOrganizationView(BaseModel):
+    id: UUID
+    name: str
+    phone_numbers: list[str]
 
 
 class VerifyRequestInput(BaseModel):
@@ -251,6 +259,37 @@ def save_request(
 @public_router.get("/skills", response_model=list[SkillView])
 def public_skill_catalogue(db: Annotated[Session, Depends(get_db)]) -> list[Skill]:
     return list(db.scalars(select(Skill).where(Skill.is_active.is_(True)).order_by(Skill.name)))
+
+
+@public_router.get("/organizations", response_model=list[PublicOrganizationView])
+def public_organizations(
+    db: Annotated[Session, Depends(get_db)],
+) -> list[PublicOrganizationView]:
+    organizations = list(
+        db.scalars(
+            select(Organization)
+            .where(Organization.is_active.is_(True))
+            .order_by(Organization.name)
+        )
+    )
+    if not organizations:
+        return []
+    phone_rows = db.execute(
+        select(OrganizationPhoneNumber.organization_id, OrganizationPhoneNumber.phone_number)
+        .where(OrganizationPhoneNumber.organization_id.in_([org.id for org in organizations]))
+        .order_by(OrganizationPhoneNumber.phone_number)
+    )
+    numbers_by_org: dict[UUID, list[str]] = {org.id: [] for org in organizations}
+    for org_id, phone_number in phone_rows:
+        numbers_by_org[org_id].append(phone_number)
+    return [
+        PublicOrganizationView(
+            id=org.id,
+            name=org.name,
+            phone_numbers=numbers_by_org[org.id],
+        )
+        for org in organizations
+    ]
 
 
 @public_router.post("/requests", response_model=RequestView, status_code=status.HTTP_201_CREATED)

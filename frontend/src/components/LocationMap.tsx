@@ -52,15 +52,15 @@ type GeocodeResponse = {
 const CHENNAI_CENTER: [number, number] = [13.0827, 80.2707];
 const DEFAULT_ZOOM = 12;
 const PIN_ZOOM = 15;
-const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const TILE_ATTRIBUTION =
+export const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+export const TILE_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors';
 
 function roundCoord(value: number): number {
   return Number(value.toFixed(6));
 }
 
-function createPinIcon(tone: MapMarkerTone, markerType?: MapMarkerItem["markerType"]): L.DivIcon {
+export function createPinIcon(tone: MapMarkerTone, markerType?: MapMarkerItem["markerType"]): L.DivIcon {
   const symbol = markerType === "volunteer"
     ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4.5 21v-2.2a7.5 7.5 0 0 1 15 0V21z"/></svg>'
     : "<span></span>";
@@ -73,7 +73,7 @@ function createPinIcon(tone: MapMarkerTone, markerType?: MapMarkerItem["markerTy
   });
 }
 
-function buildPopupElement(item: MapMarkerItem | string, subtitle?: string): HTMLElement {
+export function buildPopupElement(item: MapMarkerItem | string, subtitle?: string): HTMLElement {
   const container = document.createElement("div");
   container.className = "qc-map-popup";
   const heading = document.createElement("strong");

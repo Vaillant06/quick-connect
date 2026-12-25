@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.api.auth import current_session
 from app.models import UserAccount, UserSession
-from app.services.map_service import route_summary, search_places
+from app.services.map_service import route_geometry, route_summary, search_places
 
 router = APIRouter(prefix="/maps", tags=["maps"])
 
@@ -34,6 +34,13 @@ class RouteDistanceResponse(BaseModel):
     distance_km: float | None
     duration_minutes: float | None
     provider_available: bool
+
+
+class RouteGeometryResponse(BaseModel):
+    coordinates: list[tuple[float, float]]
+    distance_km: float | None
+    duration_minutes: float | None
+    is_road_route: bool
 
 
 @router.get("/geocode", response_model=GeocodeSearchResponse)
@@ -70,4 +77,22 @@ def calculate_route_distance(
         distance_km=summary.distance_km,
         duration_minutes=summary.duration_minutes,
         provider_available=summary.provider_available,
+    )
+
+
+@router.post("/route", response_model=RouteGeometryResponse)
+def calculate_route_geometry(
+    payload: RouteDistanceInput,
+    _: Annotated[tuple[UserAccount, UserSession], Depends(current_session)],
+) -> RouteGeometryResponse:
+    """Return OSRM driving route polyline ([lat, lon]) between two coordinates."""
+    route = route_geometry(
+        (payload.origin_latitude, payload.origin_longitude),
+        (payload.destination_latitude, payload.destination_longitude),
+    )
+    return RouteGeometryResponse(
+        coordinates=route.coordinates,
+        distance_km=route.distance_km,
+        duration_minutes=route.duration_minutes,
+        is_road_route=route.is_road_route,
     )

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import { CoordinatorHeader } from "../components/CoordinatorHeader";
@@ -31,6 +31,7 @@ type CoordinatorRequest = {
 };
 type NeedType = "healthcare" | "education" | "food" | "disaster_relief";
 type ActionState = { requestId: string; kind: "verify" | "reject" | "cancel" } | null;
+type RequestFilter = "all" | "pending" | "in_progress" | "completed" | "cancelled";
 
 const NEED_TYPES: Array<[NeedType, string]> = [
   ["healthcare", "Healthcare"],
@@ -40,6 +41,14 @@ const NEED_TYPES: Array<[NeedType, string]> = [
 ];
 const URGENCIES = ["low", "medium", "high"] as const;
 const OPEN_STATUSES = new Set(["pending", "ready_for_matching", "matched", "accepted", "in_progress"]);
+const IN_PROGRESS_STATUSES = new Set(["ready_for_matching", "matched", "accepted", "in_progress"]);
+const FILTER_OPTIONS: Array<[RequestFilter, string]> = [
+  ["all", "All"],
+  ["pending", "Pending"],
+  ["in_progress", "In progress"],
+  ["completed", "Completed"],
+  ["cancelled", "Cancelled"],
+];
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pending review",
   ready_for_matching: "Verified",
@@ -50,6 +59,23 @@ const STATUS_LABELS: Record<string, string> = {
   rejected: "Rejected",
   cancelled: "Cancelled",
 };
+
+function matchesRequestFilter(status: string, filter: RequestFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "pending") return status === "pending";
+  if (filter === "in_progress") return IN_PROGRESS_STATUSES.has(status);
+  if (filter === "completed") return status === "completed";
+  return status === "cancelled";
+}
+
+function statusSortRank(status: string): number {
+  if (status === "pending") return 0;
+  if (status === "in_progress") return 1;
+  if (["ready_for_matching", "matched", "accepted"].includes(status)) return 2;
+  if (status === "cancelled" || status === "rejected") return 3;
+  if (status === "completed") return 4;
+  return 3;
+}
 
 function formatLabel(value: string) {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -136,7 +162,7 @@ function CoordinatorRequestCard({
             {STATUS_LABELS[request.status] ?? formatLabel(request.status)}
           </span>
         )}
-        {request.urgency && (
+        {request.urgency && request.status !== "completed" && request.status !== "cancelled" && (
           <span className={`status-badge ${request.urgency === "high" ? "status-urgent" : "status-pending-acceptance"}`}>
             {formatLabel(request.urgency)} urgency
           </span>
@@ -304,8 +330,38 @@ export default function CoordinatorRequestManagementPage() {
   const [verifyCoordinates, setVerifyCoordinates] = useState<Coordinates | null>(null);
   const [actionReason, setActionReason] = useState("");
   const [showPhoneForm, setShowPhoneForm] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<RequestFilter>("all");
 
   const matchingRequest = requests.find((request) => request.id === matchingRequestId) ?? null;
+
+  const filterCounts = useMemo(() => {
+    const counts: Record<RequestFilter, number> = {
+      all: requests.length,
+      pending: 0,
+      in_progress: 0,
+      completed: 0,
+      cancelled: 0,
+    };
+    for (const request of requests) {
+      if (request.status === "pending") counts.pending += 1;
+      else if (IN_PROGRESS_STATUSES.has(request.status)) counts.in_progress += 1;
+      else if (request.status === "completed") counts.completed += 1;
+      else if (request.status === "cancelled") counts.cancelled += 1;
+    }
+    return counts;
+  }, [requests]);
+
+  const visibleRequests = useMemo(
+    () =>
+      requests
+        .filter((request) => matchesRequestFilter(request.status, statusFilter))
+        .sort((a, b) => {
+          const rankDiff = statusSortRank(a.status) - statusSortRank(b.status);
+          if (rankDiff !== 0) return rankDiff;
+          return Date.parse(b.created_at) - Date.parse(a.created_at);
+        }),
+    [requests, statusFilter],
+  );
 
   const loadData = useCallback(async () => {
     if (!token) return;
@@ -436,9 +492,34 @@ export default function CoordinatorRequestManagementPage() {
           </div>
         </div>
 
-        {loading ? <p className="board-empty" role="status">Loading organization requests…</p> : loadError ? <p className="board-empty">Requests could not be loaded.</p> : requests.length === 0 ? <p className="board-empty">No requests have been claimed or recorded by your organization yet.</p> : (
+        {!loading && !loadError && requests.length > 0 && (
+          <div className="request-filter-bar" role="group" aria-label="Filter requests by status">
+            {FILTER_OPTIONS.map(([value, label]) => {
+              const active = statusFilter === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={active ? "request-filter-chip active" : "request-filter-chip"}
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(value)}
+                >
+                  <span>{label}</span>
+                  <span className="request-filter-count">{filterCounts[value]}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {loading ? <p className="board-empty" role="status">Loading organization requests…</p> : loadError ? <p className="board-empty">Requests could not be loaded.</p> : requests.length === 0 ? <p className="board-empty">No requests have been claimed or recorded by your organization yet.</p> : visibleRequests.length === 0 ? (
+          <div className="board-empty">
+            <p>No {FILTER_OPTIONS.find(([value]) => value === statusFilter)?.[1].toLowerCase()} requests found.</p>
+            <button className="text-button" type="button" onClick={() => setStatusFilter("all")}>Show all requests</button>
+          </div>
+        ) : (
           <div className="coordinator-request-list scrollable-request-list">
-            {requests.map((request) => (
+            {visibleRequests.map((request) => (
               <CoordinatorRequestCard
                 key={request.id}
                 request={request}

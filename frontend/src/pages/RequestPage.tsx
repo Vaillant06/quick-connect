@@ -14,12 +14,61 @@ import {
 } from "../offline/queue";
 
 type Skill = { id: string; name: string };
+type OrganizationContact = {
+  id: string;
+  name: string;
+  phone_numbers: string[];
+};
+type RequestMode = "choose" | "form" | "call";
 type RequestResult = {
   id: string;
   title: string;
   status: string;
   requested_volunteer_count: number;
 };
+
+function PhoneIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+    </svg>
+  );
+}
+
+function FormIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="8" y1="13" x2="16" y2="13" />
+      <line x1="8" y1="17" x2="13" y2="17" />
+    </svg>
+  );
+}
+
+function formatTelHref(phoneNumber: string): string {
+  return `tel:${phoneNumber.replace(/[\s()-]/g, "")}`;
+}
 
 function savedCoordinate(): Coordinates | null {
   const draft = readPublicDraft();
@@ -36,6 +85,11 @@ const needTypes = [
 ] as const;
 
 export default function RequestPage() {
+  const [mode, setMode] = useState<RequestMode>("choose");
+  const [organizations, setOrganizations] = useState<OrganizationContact[]>([]);
+  const [orgsLoading, setOrgsLoading] = useState(false);
+  const [orgsLoaded, setOrgsLoaded] = useState(false);
+  const [orgsError, setOrgsError] = useState("");
   const [skills, setSkills] = useState<Skill[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(true);
   const [skillsError, setSkillsError] = useState("");
@@ -105,7 +159,7 @@ export default function RequestPage() {
   }, [syncQueuedRequests]);
 
   useEffect(() => {
-    if (result || queued) return;
+    if (mode !== "form" || result || queued) return;
     const timeout = window.setTimeout(() => savePublicDraft({
       title,
       description,
@@ -118,7 +172,33 @@ export default function RequestPage() {
       callback_phone: callbackPhone || null,
     }), 350);
     return () => window.clearTimeout(timeout);
-  }, [title, description, volunteerCount, needType, selectedSkillIds, locationText, coordinates, callbackPhone, result, queued]);
+  }, [mode, title, description, volunteerCount, needType, selectedSkillIds, locationText, coordinates, callbackPhone, result, queued]);
+
+  const loadOrganizations = useCallback(async () => {
+    setOrgsLoading(true);
+    setOrgsError("");
+    try {
+      const list = await apiClient.get<OrganizationContact[]>("/public/organizations");
+      setOrganizations(list);
+      setOrgsLoaded(true);
+    } catch {
+      setOrgsError(
+        navigator.onLine
+          ? "Organization phone numbers could not be loaded. Please try again."
+          : "Offline: organization phone numbers could not be loaded right now.",
+      );
+    } finally {
+      setOrgsLoading(false);
+    }
+  }, []);
+
+  function openCallMode() {
+    setMode("call");
+    if (!orgsLoaded && !orgsLoading) {
+      void loadOrganizations();
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   useEffect(() => {
     let active = true;
@@ -334,7 +414,15 @@ export default function RequestPage() {
       <div className="request-heading">
         <p className="eyebrow">Community support</p>
         <h1>Request help</h1>
-        <p className="offline-draft-note" role="status">{online ? "Your draft saves on this device as you type." : "Offline: your draft is saved on this device."}</p>
+        {mode === "choose" && (
+          <p className="request-heading-copy">Choose how you would like to request assistance.</p>
+        )}
+        {mode === "form" && (
+          <p className="offline-draft-note" role="status">{online ? "Your draft saves on this device as you type." : "Offline: your draft is saved on this device."}</p>
+        )}
+        {mode === "call" && (
+          <p className="request-heading-copy">Call a registered organization directly for support.</p>
+        )}
       </div>
 
       {syncedRequest && <p className="queued-sync-notice" role="status">
@@ -342,7 +430,105 @@ export default function RequestPage() {
         <Link to={`/track?id=${syncedRequest.id}`}>Track it</Link>
       </p>}
 
-      <form ref={requestFormRef} className="request-form" onSubmit={(event) => void handleSubmit(event)}>
+      {mode === "choose" && (
+        <section className="request-mode-options" aria-label="Request help options">
+          <button
+            type="button"
+            className="button button-primary request-mode-button"
+            onClick={() => {
+              setMode("form");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          >
+            <FormIcon size={20} />
+            <span>Fill form</span>
+          </button>
+          <button
+            type="button"
+            className="button button-secondary request-mode-button"
+            onClick={openCallMode}
+          >
+            <PhoneIcon size={20} />
+            <span>Call directly</span>
+          </button>
+        </section>
+      )}
+
+      {mode !== "choose" && (
+        <div className={mode === "call" ? "request-mode-nav request-mode-nav-call" : "request-mode-nav"}>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setMode("choose");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          >
+            ← Back to options
+          </button>
+        </div>
+      )}
+
+      {mode === "call" && (
+        <section className="organization-call-card" aria-labelledby="organization-call-title">
+          <div className="organization-call-header">
+            <h2 id="organization-call-title">Registered organizations</h2>
+            <p>Select a phone number to place a call.</p>
+          </div>
+          {orgsLoading ? (
+            <p className="organization-call-state" role="status">Loading organization phone numbers…</p>
+          ) : orgsError ? (
+            <div className="organization-call-state" role="alert">
+              <p className="field-warning">{orgsError}</p>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => void loadOrganizations()}
+              >
+                Try again
+              </button>
+            </div>
+          ) : organizations.length === 0 ? (
+            <div className="organization-call-state">
+              <p>No registered organizations are available to call right now.</p>
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => setMode("form")}
+              >
+                Fill form instead
+              </button>
+            </div>
+          ) : (
+            <ul className="organization-call-list">
+              {organizations.map((organization) => (
+                <li className="organization-call-row" key={organization.id}>
+                  <span className="organization-call-name">{organization.name}</span>
+                  <div className="organization-call-numbers">
+                    {organization.phone_numbers.length > 0 ? (
+                      organization.phone_numbers.map((phoneNumber) => (
+                        <a
+                          key={phoneNumber}
+                          className="button button-secondary organization-phone-button"
+                          href={formatTelHref(phoneNumber)}
+                          aria-label={`Call ${organization.name} at ${phoneNumber}`}
+                        >
+                          <PhoneIcon size={16} />
+                          <span>{phoneNumber}</span>
+                        </a>
+                      ))
+                    ) : (
+                      <span className="organization-call-empty">No phone numbers listed</span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {mode === "form" && <form ref={requestFormRef} className="request-form" onSubmit={(event) => void handleSubmit(event)}>
         <div className="request-progress" aria-label={`Step ${currentStep + 1} of 3`}>
           <span>Step {currentStep + 1} of 3</span>
           <div className="request-progress-track" aria-hidden="true"><span style={{ width: `${((currentStep + 1) / 3) * 100}%` }} /></div>
@@ -457,7 +643,7 @@ export default function RequestPage() {
             )}
           </div>
         </div>
-      </form>
+      </form>}
     </div>
   );
 }

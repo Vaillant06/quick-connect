@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, apiClient } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { LiveRouteMap } from "../components/LiveRouteMap";
 import { LocationMap } from "../components/LocationMap";
 import {
   addVolunteerActionToQueue,
@@ -69,11 +70,13 @@ function requestStatusText(status: string) {
 
 function AssignmentCard({
   assignment,
+  token,
   busy,
   queued,
   onAction,
 }: {
   assignment: Assignment;
+  token: string | null;
   busy: boolean;
   queued: boolean;
   onAction: (assignment: Assignment, action: "accept" | "decline" | "start" | "complete") => void;
@@ -87,7 +90,11 @@ function AssignmentCard({
         <span className={`status-badge ${assignmentStatusClass(assignment.assignment_status)}`}>
           {ASSIGNMENT_LABELS[assignment.assignment_status] ?? formatLabel(assignment.assignment_status)}
         </span>
-        {assignment.urgency && (
+        {assignment.urgency
+          && assignment.assignment_status !== "completed"
+          && assignment.assignment_status !== "cancelled"
+          && assignment.request_status !== "completed"
+          && assignment.request_status !== "cancelled" && (
           <span className={`status-badge ${assignment.urgency === "high" ? "status-urgent" : "status-pending-acceptance"}`}>
             {formatLabel(assignment.urgency)} urgency
           </span>
@@ -113,13 +120,24 @@ function AssignmentCard({
                 {assignment.latitude !== null && assignment.longitude !== null && (
                   <>
                     <span className="board-coordinates">Coordinates: {assignment.latitude}, {assignment.longitude}</span>
-                    <LocationMap
-                      coordinates={{ latitude: assignment.latitude, longitude: assignment.longitude }}
-                      label={assignment.title}
-                      height={200}
-                      showDirectionsLink
-                      tone={assignment.urgency === "high" ? "urgent" : "primary"}
-                    />
+                    {assignment.assignment_status === "in_progress" ? (
+                      <LiveRouteMap
+                        destination={{ latitude: assignment.latitude, longitude: assignment.longitude }}
+                        token={token}
+                        label={assignment.title}
+                        height={280}
+                        showDirectionsLink
+                        tone={assignment.urgency === "high" ? "urgent" : "primary"}
+                      />
+                    ) : (
+                      <LocationMap
+                        coordinates={{ latitude: assignment.latitude, longitude: assignment.longitude }}
+                        label={assignment.title}
+                        height={200}
+                        showDirectionsLink
+                        tone={assignment.urgency === "high" ? "urgent" : "primary"}
+                      />
+                    )}
                   </>
                 )}
               </dd></div>
@@ -360,14 +378,14 @@ export default function VolunteerAssignmentsPage() {
       <section className="board-section" aria-labelledby="volunteer-invitations-title">
         <div className="board-section-heading"><div><p className="eyebrow">New invitations</p><h2 id="volunteer-invitations-title">Invitations</h2></div><span className="board-count">{invitations.length}</span></div>
         {loading ? <p className="board-empty" role="status">Loading your invitations…</p> : error && assignments.length === 0 ? <p className="board-empty">Invitations could not be loaded.</p> : invitations.length === 0 ? <p className="board-empty">You have no open invitations right now.</p> : (
-          <div className="assignment-list">{invitations.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} busy={actingId === assignment.assignment_id} queued={queuedAssignmentIds.has(assignment.assignment_id)} onAction={transition} />)}</div>
+          <div className="assignment-list">{invitations.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} token={token} busy={actingId === assignment.assignment_id} queued={queuedAssignmentIds.has(assignment.assignment_id)} onAction={transition} />)}</div>
         )}
       </section>
 
       <section className="board-section" aria-labelledby="volunteer-tasks-title">
         <div className="board-section-heading"><div><p className="eyebrow">Accepted work</p><h2 id="volunteer-tasks-title">My tasks</h2></div><span className="board-count">{tasks.length}</span></div>
         {loading ? <p className="board-empty" role="status">Loading your tasks…</p> : error && assignments.length === 0 ? <p className="board-empty">Tasks could not be loaded.</p> : tasks.length === 0 ? <p className="board-empty">You haven’t accepted any tasks yet.</p> : (
-          <div className="assignment-list">{tasks.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} busy={actingId === assignment.assignment_id} queued={queuedAssignmentIds.has(assignment.assignment_id)} onAction={transition} />)}</div>
+          <div className="assignment-list">{tasks.map((assignment) => <AssignmentCard key={assignment.assignment_id} assignment={assignment} token={token} busy={actingId === assignment.assignment_id} queued={queuedAssignmentIds.has(assignment.assignment_id)} onAction={transition} />)}</div>
         )}
       </section>
     </div>
